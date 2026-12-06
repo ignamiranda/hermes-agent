@@ -344,3 +344,6 @@ infografico/
 /pm/.lock.json.lock
 
 apps/desktop/.dist-build*
+
+# Fork (ticket #17): Capacitor bundle output
+web/dist-capacitor/

@@ -16,4 +16,6 @@ If a change is not in this table, it is not part of the fork.
 
 | File | What changed | Why |
 |---|---|---|
-| _(none yet)_ | | |
+| `.gitignore` | Added `web/dist-capacitor/` | Ticket #17: the Capacitor bundle output is a build artifact, like `hermes_cli/web_dist/` |
+| `web/package.json` | Added `@capacitor/core`, `@capacitor/android` (deps) and `@capacitor/cli` (devDep), all pinned to the 8.6 line; added the `build:capacitor` script (`vite build --outDir dist-capacitor`) | Ticket #17: Capacitor shell. 8.6 ≥ 8.5.1, the first line patched for GHSA-rvm3-566m-v7fv; the separate output dir leaves the stock dashboard build untouched |
+| `pnpm-lock.yaml` | Lockfile entries for the Capacitor packages above | Mechanical consequence of the `web/package.json` change |
