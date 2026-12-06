@@ -1,4 +1,4 @@
-﻿# FORK.md â€” what this fork changes, and why
+# FORK.md â€” what this fork changes, and why
 
 This repo is a fork of NousResearch/hermes-agent. `main` is a pure upstream
 mirror and is never committed to; all fork work lives on the `android` branch.

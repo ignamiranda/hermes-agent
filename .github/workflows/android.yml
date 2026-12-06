@@ -1,4 +1,4 @@
-﻿# Fork CI for the `android` branch (ticket #15).
+# Fork CI for the `android` branch (ticket #15).
 # Builds the web app on every push/PR, and a debug APK once the Capacitor
 # Android project exists (ticket #17 adds web/android; until then the apk
 # job is skipped by its hashFiles guard).
