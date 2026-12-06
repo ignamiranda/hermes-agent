@@ -425,3 +425,95 @@ describe("session token stays on the dashboard origin", () => {
     }
   });
 });
+
+describe("native backend transport (ticket #18)", () => {
+  const BACKEND = "https://pc.example:9119";
+
+  beforeEach(() => {
+    Object.defineProperty(window, "Capacitor", {
+      configurable: true,
+      value: { isNativePlatform: () => true },
+      writable: true,
+    });
+    // This repo's jsdom ships no Web Storage; a Map-backed stand-in on
+    // window is what backend-config reads.
+    const map = new Map<string, string>();
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => map.get(k) ?? null,
+        setItem: (k: string, v: string) => void map.set(k, String(v)),
+        removeItem: (k: string) => void map.delete(k),
+        clear: () => map.clear(),
+      },
+      writable: true,
+    });
+    window.localStorage.setItem("hermes.backendOrigin", BACKEND);
+    window.localStorage.setItem("hermes.backendAccessToken", "native-tok");
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, "Capacitor");
+    Reflect.deleteProperty(window, "localStorage");
+  });
+
+  it("re-bases relative calls onto the configured origin with the bearer only", async () => {
+    const fetchMock = jsonFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchJSON("/api/status");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${BACKEND}/api/status`);
+    const headers = init?.headers as Headers;
+    expect(headers.get("Authorization")).toBe("Bearer native-tok");
+    // No session token and no cookies may ride to the remote host.
+    expect(headers.get(SESSION_HEADER)).toBeNull();
+    expect(init?.credentials).toBe("omit");
+    expect(init?.mode).toBe("cors");
+  });
+
+  it("allows absolute URLs only to the configured origin", async () => {
+    const fetchMock = jsonFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchJSON(`${BACKEND}/api/status`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${BACKEND}/api/status`);
+
+    await expect(fetchJSON("https://evil.example/api/status")).rejects.toThrow(
+      /Refusing to send/,
+    );
+    await expect(fetchJSON("//evil.example/api/status")).rejects.toThrow(/Refusing to send/);
+    // The refused calls never reached fetch: no token can leak off-origin.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("authedFetch carries the bearer to the configured origin too", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response("binary"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await authedFetch("/api/ops/backup/download");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${BACKEND}/api/ops/backup/download`);
+    expect((init?.headers as Headers).get("Authorization")).toBe("Bearer native-tok");
+    expect(init?.credentials).toBe("omit");
+  });
+
+  it("a backend 401 clears the token and throws instead of navigating", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        clone: () => ({ json: async () => ({ error: "unauthenticated", login_url: `${BACKEND}/login` }) }),
+        ok: false,
+        status: 401,
+        statusText: "Unauthorized",
+        text: async () => "Unauthorized",
+      })),
+    );
+
+    await expect(fetchJSON("/api/status")).rejects.toThrow();
+    expect(window.localStorage.getItem("hermes.backendAccessToken")).toBeNull();
+    expect(reloadMocks.attemptDashboardTokenReloadOnce).not.toHaveBeenCalled();
+  });
+});

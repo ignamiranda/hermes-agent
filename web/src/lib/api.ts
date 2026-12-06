@@ -96,6 +96,11 @@ import {
   clearDashboardTokenReloadAttempt,
 } from "@/lib/dashboard-auth-reload";
 import { apiErrorFromNetworkFailure, apiErrorFromResponse } from "@/lib/api-error";
+import {
+  backendAccessToken,
+  isConfiguredBackendTarget,
+  setBackendAccessToken,
+} from "@/lib/backend-config";
 import type { AutomationBlueprint } from "@/lib/automation-blueprints";
 
 // Ephemeral session token for protected endpoints.
@@ -168,11 +173,23 @@ export async function fetchJSON<T>(
 ): Promise<T> {
   url = withManagementProfile(url);
   const target = resolveSameOrigin(BASE, url);
-  // Inject the session token into all /api/ requests.
   const headers = new Headers(init?.headers);
-  const token = window.__HERMES_SESSION_TOKEN__;
-  if (token) {
-    setSessionHeader(headers, token);
+  // Fork (ticket #18): a target on the configured Instance (native shell) is
+  // bearer-only — no session-token header and no cookies — so nothing but
+  // the bearer can ride to the remote host. Web targets keep the session
+  // token injection below.
+  const backendTarget = isConfiguredBackendTarget(target);
+  if (backendTarget) {
+    const accessToken = backendAccessToken();
+    if (accessToken) {
+      headers.set("Authorization", `Bearer ${accessToken}`);
+    }
+  } else {
+    // Inject the session token into all /api/ requests.
+    const token = window.__HERMES_SESSION_TOKEN__;
+    if (token) {
+      setSessionHeader(headers, token);
+    }
   }
   let res: Response;
   try {
@@ -182,12 +199,15 @@ export async function fetchJSON<T>(
       // ``credentials: 'include'`` so the cookie-auth path (gated mode) works
       // for any fetch routed through here. Loopback mode is unaffected — the
       // server doesn't read cookies and the legacy session-token header is
-      // already attached above.
-      credentials: init?.credentials ?? "include",
+      // already attached above. Backend targets send no credentials at all:
+      // the Instance authenticates by bearer, never by cookie.
+      credentials: init?.credentials ?? (backendTarget ? "omit" : "include"),
       // After ``...init`` so a caller cannot widen it: the browser then refuses a
       // cross-origin redirect and any ``<base href>`` resolution off this origin,
-      // which the up-front URL check cannot see.
-      mode: "same-origin",
+      // which the up-front URL check cannot see. A backend target is already
+      // pinned to the one configured origin by the guard, so it goes as CORS
+      // (CapacitorHttp carries it natively in the shell).
+      mode: backendTarget ? "cors" : "same-origin",
     });
   } catch (cause) {
     // fetch() only rejects when the request never got a response: the
@@ -198,7 +218,14 @@ export async function fetchJSON<T>(
     console.warn("[api]", err.details);
     throw err;
   }
-  if (res.status === 401) {
+  if (res.status === 401 && backendTarget) {
+    // Fork (ticket #18): a 401 from the Instance means the stored bearer is
+    // dead. Drop it and let the error below surface as in-app signed-out
+    // state — never full-page-navigate to the Instance's web /login, and
+    // never run the dashboard token-reload dance (no injected token here).
+    setBackendAccessToken(null);
+  }
+  if (res.status === 401 && !backendTarget) {
     // Phase 6: the gated middleware emits a structured envelope so the
     // SPA can full-page-navigate to /login on session expiry. Parse it,
     // and only redirect on the known error codes — domain-level 401s
@@ -330,15 +357,25 @@ export async function authedFetch(
   url = withManagementProfile(url);
   const target = resolveSameOrigin(BASE, url);
   const headers = new Headers(init?.headers);
-  const token = window.__HERMES_SESSION_TOKEN__;
-  if (token) {
-    setSessionHeader(headers, token);
+  // Fork (ticket #18): same bearer-only treatment as fetchJSON for targets
+  // on the configured Instance.
+  const backendTarget = isConfiguredBackendTarget(target);
+  if (backendTarget) {
+    const accessToken = backendAccessToken();
+    if (accessToken) {
+      headers.set("Authorization", `Bearer ${accessToken}`);
+    }
+  } else {
+    const token = window.__HERMES_SESSION_TOKEN__;
+    if (token) {
+      setSessionHeader(headers, token);
+    }
   }
   return fetch(target, {
     ...init,
     headers,
-    credentials: init?.credentials ?? "include",
-    mode: "same-origin",
+    credentials: init?.credentials ?? (backendTarget ? "omit" : "include"),
+    mode: backendTarget ? "cors" : "same-origin",
   });
 }
 

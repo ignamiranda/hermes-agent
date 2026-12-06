@@ -1,5 +1,7 @@
 // Request-scoping rules shared by the dashboard's fetch helpers (api.ts).
 
+import { configuredBackendOrigin } from "./backend-config";
+
 // Endpoint families that honor ?profile= on the backend (web_server.py
 // _profile_scope or explicit per-profile DB opens). Anything else — cron (which
 // has its own per-job profile params), profiles themselves — is machine-global or
@@ -71,6 +73,30 @@ const LEAVES_PATH_SPACE = /^(?:[a-z][a-z\d+.-]*:|[\\/]{2})/i;
  */
 export function sameOriginRequestUrl(base: string, url: string): string {
   const target = `${base}${url}`;
+  // Fork (ticket #18): in the native shell with a configured Instance, the
+  // guard's "own origin" is that Instance. Relative dashboard paths re-base
+  // onto it (string concat, so percent-encoded paths survive untouched) and
+  // absolute URLs are allowed only to its exact origin; the bearer token the
+  // API layer attaches must never ride to any other host.
+  const backendOrigin = configuredBackendOrigin();
+  if (backendOrigin) {
+    if (!LEAVES_PATH_SPACE.test(target)) {
+      return `${backendOrigin}${target}`;
+    }
+    let absoluteOrigin: string | undefined;
+    try {
+      absoluteOrigin = new URL(target).origin;
+    } catch {
+      absoluteOrigin = undefined;
+    }
+    if (absoluteOrigin === backendOrigin) {
+      return target;
+    }
+    throw new Error(
+      `Refusing to send the Hermes session to ${url}: fetchJSON/authedFetch only call ` +
+        "the configured backend's own endpoints. Use plain fetch() for other hosts.",
+    );
+  }
   const here = typeof window === "undefined" ? undefined : window.location;
   let sameOrigin: boolean;
   if (here?.href) {
