@@ -48,12 +48,12 @@ jobs:
         uses: ./.github/actions/setup-pm
         with:
           toolchain: node
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         if: steps.gate.outputs.present == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Install (web workspace)
         if: steps.gate.outputs.present == 'true'
         run: pnpm install --frozen-lockfile --filter web...
