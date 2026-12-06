@@ -39,7 +39,7 @@ _lock = threading.Lock()
 class _Pending:
     """In-flight native authorization awaiting the upstream callback."""
     code_challenge: str  # the DESKTOP's S256 challenge (cc_d), base64url no-pad
-    redirect_uri: str  # the desktop's loopback redirect (127.0.0.1:<port>/...)
+    redirect_uri: str  # the client's native redirect (loopback 127.0.0.1:<port>/... or a private-use scheme)
     client_state: str  # the desktop's own ``state`` (echoed back on redirect)
     client_ip: str  # requester IP at authorize time (per-IP pending cap)
     expires_at: int

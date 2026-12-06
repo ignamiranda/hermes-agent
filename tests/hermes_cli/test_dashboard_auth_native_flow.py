@@ -608,6 +608,84 @@ def test_native_redirect_uri_boundary_matches_browser_authority(gated_client):
         assert redeemed.status_code == 200, redeemed.text
 
 
+def test_native_redirect_uri_accepts_private_use_scheme(gated_client):
+    """RFC 8252 §7.1: a canonical reverse-domain private-use scheme (a mobile
+    app's callback) is a valid native redirect target alongside loopback;
+    non-canonical or non-reverse-domain shapes stay rejected."""
+    verifier, challenge = _make_pkce()
+    rejected = (
+        "hermes://auth/callback",  # scheme is not reverse-domain (no dot)
+        "com.example.app://auth/callback#fragment",
+        "com.example.app://user@auth/callback",
+        "com.example.app://auth:8080/callback",
+        "com.example.app://auth:/callback",
+        "com.example.app:auth/callback",  # no authority
+        "com..example://auth/callback",  # empty scheme label
+        "com.example.app://AUTH/callback",  # non-canonical host case
+        "com.example.app://auth\\@evil.example/callback",
+        "https://evil.example.com/steal",  # web redirects stay rejected
+    )
+    for redirect_uri in rejected:
+        r = gated_client.get(
+            "/auth/native/authorize",
+            params={
+                "provider": "stub",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "redirect_uri": redirect_uri,
+                "state": "app-state",
+            },
+        )
+        assert r.status_code == 400, (redirect_uri, r.status_code, r.text)
+        assert "set-cookie" not in r.headers
+
+    accepted = (
+        (
+            "com.ignaciomiranda.hermes://auth/callback?existing=one",
+            "com.ignaciomiranda.hermes://auth/callback?existing=one",
+        ),
+        (
+            "com.example.app://auth",
+            "com.example.app://auth/",
+        ),
+    )
+    for redirect_uri, canonical in accepted:
+        started = gated_client.get(
+            "/auth/native/authorize",
+            params={
+                "provider": "stub",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "redirect_uri": redirect_uri,
+                "state": "app-state",
+            },
+        )
+        assert started.status_code == 302, (redirect_uri, started.status_code, started.text)
+        upstream = urlparse(started.headers["location"])
+        upstream_query = parse_qs(upstream.query)
+        completed = gated_client.get(
+            "/auth/callback",
+            params={
+                "code": upstream_query["code"][0],
+                "state": upstream_query["state"][0],
+            },
+            cookies=started.cookies,
+        )
+        assert completed.status_code == 302, completed.text
+        target = completed.headers["location"]
+        sep = "&" if "?" in canonical else "?"
+        assert target.startswith(f"{canonical}{sep}code="), target
+        query = parse_qs(urlparse(target).query)
+        if "existing" in canonical:
+            assert query["existing"] == ["one"]
+        assert query["state"] == ["app-state"]
+        redeemed = gated_client.post(
+            "/auth/native/token",
+            json={"code": query["code"][0], "code_verifier": verifier},
+        )
+        assert redeemed.status_code == 200, redeemed.text
+
+
 def test_native_password_login_full_roundtrip(pw_gated_client):
     """authorize → /login → password-login → loopback code → bearer tokens."""
     verifier, challenge = _make_pkce()

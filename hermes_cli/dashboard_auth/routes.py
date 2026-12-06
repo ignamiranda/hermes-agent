@@ -20,6 +20,7 @@ allowlists the public ones.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections import OrderedDict, deque
@@ -325,7 +326,7 @@ async def auth_login(request: Request, provider: str, next: str = ""):
     return resp
 
 
-# --- Public: RFC 8252 native-app authorization (system browser + loopback + PKCE)
+# --- Public: RFC 8252 native-app authorization (system browser + loopback / private-use scheme + PKCE)
 
 # RFC 8252 loopback IP literals -> their canonical URL authority spelling.
 _LOOPBACK_NETLOC_HOSTS = {"127.0.0.1": "127.0.0.1", "::1": "[::1]"}
@@ -368,6 +369,64 @@ def _validate_loopback_redirect_uri(raw: str) -> str:
     return urlunparse(parsed._replace(path=parsed.path or "/"))
 
 
+# RFC 8252 §7.1 private-use schemes are reverse-domain shaped: dot-separated
+# labels of lowercase alphanumerics and hyphens, at least one dot. The host of
+# an app link follows the same label rules (a single label is fine).
+_PRIVATE_USE_SCHEME_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
+_PRIVATE_USE_HOST_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")
+
+
+def _validate_private_use_redirect_uri(raw: str) -> str:
+    """Return a canonical RFC 8252 §7.1 private-use URI or reject it.
+
+    A mobile app has no loopback listener in the system browser; it receives
+    the callback on a custom scheme instead. Only reverse-domain schemes are
+    accepted (the RFC's squatting mitigation — a scheme is claimed by owning
+    the reversed domain), with the loopback validator's canonical-authority
+    stance: no userinfo, port, fragment, or non-canonical host spelling.
+    PKCE S256 stays mandatory, so a squatted scheme alone cannot redeem a
+    code. The lexical pre-checks (ASCII, backslash, controls) already ran in
+    ``_validate_native_redirect_uri``.
+    """
+    try:
+        parsed = urlparse(raw)
+        port = parsed.port
+    except ValueError:
+        raise _http(400, "native redirect_uri must use a canonical private-use URL")
+    if not _PRIVATE_USE_SCHEME_RE.match(parsed.scheme):
+        raise _http(400, "native redirect_uri scheme must be a reverse-domain private-use scheme")
+    if "#" in raw:
+        raise _http(400, "native redirect_uri must not contain a fragment")
+    if parsed.username is not None or parsed.password is not None:
+        raise _http(400, "native redirect_uri must not contain userinfo")
+    if port is not None:
+        raise _http(400, "native redirect_uri must not contain a port")
+    hostname = parsed.hostname
+    if hostname is None or not _PRIVATE_USE_HOST_RE.match(hostname):
+        raise _http(400, "native redirect_uri must name a canonical app-link host")
+    if parsed.netloc != hostname:
+        raise _http(400, "native redirect_uri must use a canonical app-link authority")
+    return urlunparse(parsed._replace(path=parsed.path or "/"))
+
+
+def _validate_native_redirect_uri(raw: str) -> str:
+    """Validate a native authorize ``redirect_uri``: an RFC 8252 loopback URL
+    (desktop listener) or a reverse-domain private-use scheme (mobile app)."""
+    if not raw:
+        raise _http(400, "redirect_uri required")
+    if (
+        not raw.isascii()
+        or "\\" in raw
+        or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw)
+    ):
+        raise _http(400, "native redirect_uri must use a canonical URL")
+    if raw.split(":", 1)[0].lower() in ("http", "https"):
+        return _validate_loopback_redirect_uri(raw)
+    return _validate_private_use_redirect_uri(raw)
+
+
 def _select_native_provider(provider: str):
     """Resolve the provider for a native authorize request. An empty ``provider`` auto-selects
     the ONLY interactive session provider (password providers included — native sign-in brokers
@@ -392,7 +451,7 @@ async def auth_native_authorize(
         raise _http(400, "code_challenge_method must be S256")
     if not code_challenge:
         raise _http(400, "code_challenge required")
-    redirect_uri = _validate_loopback_redirect_uri(redirect_uri)
+    redirect_uri = _validate_native_redirect_uri(redirect_uri)
     p = _select_native_provider(provider)
     if p is None and not provider:
         candidates = list_interactive_providers()
