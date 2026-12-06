@@ -1,0 +1,58 @@
+﻿# Fork CI for the `android` branch (ticket #15).
+# Builds the web app on every push/PR, and a debug APK once the Capacitor
+# Android project exists (ticket #17 adds web/android; until then the apk
+# job is skipped by its hashFiles guard).
+name: Android fork
+
+on:
+  push:
+    branches: [android]
+  pull_request:
+    branches: [android]
+
+jobs:
+  web:
+    name: Web build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up the locked JS build toolchain
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: node
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile --filter web...
+      - name: Build the web app
+        run: pnpm --filter web build
+
+  apk:
+    name: Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: hashFiles('web/android/**') != ''
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up the locked JS build toolchain
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: node
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile --filter web...
+      - name: Build the Capacitor bundle and sync
+        run: |
+          pnpm --filter web run build:capacitor
+          pnpm --filter web exec cap sync android
+      - name: Assemble the debug APK
+        working-directory: web/android
+        run: ./gradlew assembleDebug
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hermes-debug-apk
+          path: web/android/app/build/outputs/apk/debug/*.apk
