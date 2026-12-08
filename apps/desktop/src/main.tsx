@@ -34,6 +34,7 @@ import { HashRouter } from 'react-router'
 import App from './app'
 import { installTitlebarBandProperty } from './app/shell/use-touch-titlebar'
 import { RootErrorBoundary } from './components/error-boundary'
+import NativeGate from './components/native-gate'
 import { HapticsProvider } from './components/haptics-provider'
 import { RootTooltipProvider } from './components/ui/tooltip'
 import { ProfileI18nProvider as I18nProvider } from './i18n/profile-provider'
@@ -144,7 +145,11 @@ if (winParam === 'overlay') {
                     both freeze for seconds despite the main thread being free.
                     Disabling transitions makes navigate() commit at default priority. */}
                   <HashRouter useTransitions={false}>
-                    <App />
+                    {/* Fork (webapp shell): session restore + onboarding gate
+                        in the Capacitor app; renders App untouched elsewhere. */}
+                    <NativeGate>
+                      <App />
+                    </NativeGate>
                   </HashRouter>
                 </RootTooltipProvider>
               </HapticsProvider>

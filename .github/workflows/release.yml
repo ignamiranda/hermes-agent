@@ -1,12 +1,13 @@
 name: Android release
 
 # Fork release pipeline (ticket #27). Pushing a tag named
-# <upstream version>-android.<N> (e.g. v0.23.6-android.1) builds a signed
+# <upstream version>-android.<N> (e.g. v0.23.6-android.3) builds a signed
 # release APK and publishes it as a GitHub Release — Obtainium on the
 # phone tracks those releases and installs updates. The signing keystore
 # lives in Actions secrets (ANDROID_KEYSTORE_*); the versionCode is the
 # tag's <N> suffix and the versionName is the tag, so every release
-# installs over the previous one.
+# installs over the previous one. Since .3 the APK wraps the Hermes
+# WEBAPP (apps/desktop); .1/.2 wrapped the dashboard by mistake.
 
 on:
   push:
@@ -20,7 +21,7 @@ jobs:
   release:
     name: Signed release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Set up package manager
@@ -32,12 +33,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install (web workspace)
-        run: pnpm install --frozen-lockfile --filter web...
-      - name: Build bundled web assets
-        run: pnpm --filter web build:capacitor
+      - name: Install (workspace, no native builds)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the webapp bundle
+        run: pnpm --filter ./apps/desktop run build:webapp
       - name: Sync Capacitor
-        working-directory: web
+        working-directory: apps/desktop
         run: pnpm exec cap sync android
       - name: Decode release keystore
         env:
@@ -47,10 +48,10 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           N="${TAG##*-android.}"
-          sed -i "s/versionCode .*/versionCode ${N}/; s/versionName .*/versionName \"${TAG}\"/" web/android/app/build.gradle
-          grep -E 'versionCode|versionName' web/android/app/build.gradle
+          sed -i "s/versionCode .*/versionCode ${N}/; s/versionName .*/versionName \"${TAG}\"/" apps/desktop/android/app/build.gradle
+          grep -E 'versionCode|versionName' apps/desktop/android/app/build.gradle
       - name: Assemble release APK
-        working-directory: web/android
+        working-directory: apps/desktop/android
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -62,11 +63,11 @@ jobs:
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
       - name: Name the APK for the release
-        run: cp web/android/app/build/outputs/apk/release/app-release.apk "hermes-android-${GITHUB_REF_NAME}.apk"
+        run: cp apps/desktop/android/app/build/outputs/apk/release/app-release.apk "hermes-android-${GITHUB_REF_NAME}.apk"
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" "hermes-android-${GITHUB_REF_NAME}.apk" \
             --title "Hermes Android ${GITHUB_REF_NAME}" \
-            --notes "Personal Android build of the Hermes web app (Capacitor shell). Install or update via Obtainium tracking this repo's releases. Signing key is stable across releases, so updates install in place."
+            --notes "Personal Android build of the Hermes web app (Capacitor shell around the apps/desktop webapp). Install or update via Obtainium tracking this repo's releases. Signing key is stable across releases, so updates install in place."

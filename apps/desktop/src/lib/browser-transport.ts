@@ -1,8 +1,24 @@
 import { BROWSER_NATIVE_DIAL, buildHermesWebSocketUrl, normalizeBasePath } from '@hermes/shared'
 
 import type { HermesApiRequest } from '@/global'
+import { backendAccessToken, configuredBackendOrigin, isNativeShell } from '@/lib/backend-config'
 import { readWebappSession, webappSignInRequired } from '@/lib/browser-launch-session'
 import { type BrowserHostGlobals, hasBrowserHostBootstrap } from '@/lib/platform'
+
+/**
+ * Fork (webapp shell): in the Capacitor app the serving origin is the
+ * configured Instance, not the WebView's own origin, and auth is the
+ * native sign-in bearer instead of the serving page's cookie/session
+ * token. Every URL and fetch below resolves through these two helpers so
+ * the rest of the transport is unchanged; both are inert in a browser.
+ */
+export function effectiveOrigin(): string {
+  return isNativeShell() ? (configuredBackendOrigin() ?? window.location.origin) : window.location.origin
+}
+
+function nativeBearer(): string | null {
+  return isNativeShell() ? backendAccessToken() : null
+}
 
 export interface BrowserBootstrap {
   authRequired: boolean
@@ -139,9 +155,10 @@ export function browserBootstrap(): BrowserBootstrap | null {
 export function endpointUrl(path: string, basePath: string, profile?: null | string): URL {
   const suffix = path.startsWith('/') ? path : `/${path}`
   const normalizedBase = normalizeBasePath(basePath)
-  const url = new URL(`${normalizedBase}${suffix}`, window.location.origin)
+  const origin = effectiveOrigin()
+  const url = new URL(`${normalizedBase}${suffix}`, origin)
 
-  if (url.origin !== window.location.origin) {
+  if (url.origin !== origin) {
     throw new Error('Hermes API paths must remain on the Webapp origin')
   }
 
@@ -167,11 +184,17 @@ export function websocketUrl(
   credential: { ticket?: string },
   profile?: null | string
 ): string {
+  // Fork (webapp shell): dial the configured Instance in the native shell.
+  const native = isNativeShell() ? configuredBackendOrigin() : null
+  const nativeUrl = native ? new URL(native) : null
+
   return buildHermesWebSocketUrl({
     authParam: credential.ticket ? ['ticket', credential.ticket] : undefined,
     basePath,
+    host: nativeUrl?.host,
     params: profile ? { profile } : undefined,
-    path
+    path,
+    protocol: nativeUrl?.protocol
   })
 }
 
@@ -200,12 +223,12 @@ function reauthError(
   let target: URL
 
   try {
-    target = new URL(payload.login_url, window.location.origin)
+    target = new URL(payload.login_url, effectiveOrigin())
   } catch {
     return null
   }
 
-  if (target.origin !== window.location.origin) {return null}
+  if (target.origin !== effectiveOrigin()) {return null}
 
   return new BrowserReauthRequiredError(
     `${String(payload.error)}: ${String(payload.detail || 'Unauthorized')}`,
@@ -247,6 +270,11 @@ export async function browserFetch(
 
   if (bootstrap.token) {headers.set(SESSION_HEADER, bootstrap.token)}
 
+  // Fork (webapp shell): bearer-only in the native shell, no cookies.
+  const bearer = nativeBearer()
+
+  if (bearer) {headers.set('Authorization', `Bearer ${bearer}`)}
+
   try {
     let response: Response
     let text: string
@@ -254,7 +282,7 @@ export async function browserFetch(
     try {
       response = await fetch(url, {
         body: request.body,
-        credentials: 'same-origin',
+        credentials: bearer ? 'omit' : 'same-origin',
         headers,
         method: request.method || 'GET',
         signal: abort.signal
@@ -299,8 +327,12 @@ export async function browserFetchBlob(
     headers.set(SESSION_HEADER, bootstrap.token)
   }
 
+  const bearer = nativeBearer()
+
+  if (bearer) {headers.set('Authorization', `Bearer ${bearer}`)}
+
   const response = await fetch(endpointUrl(request.path, bootstrap.basePath, request.profile), {
-    credentials: 'same-origin',
+    credentials: bearer ? 'omit' : 'same-origin',
     headers
   })
 
@@ -386,7 +418,9 @@ export async function fileEndpointUrl(
 
   Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value))
 
-  if (bootstrap.token) {
+  // Fork (webapp shell): the native shell has no session token, but its
+  // bearer mints the same ticket through browserApi.
+  if (bootstrap.token || nativeBearer()) {
     const result = await browserApi<null | { ticket?: string }>(bootstrap, {
       body: { ...params, route },
       method: 'POST',

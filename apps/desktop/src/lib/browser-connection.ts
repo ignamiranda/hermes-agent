@@ -9,6 +9,7 @@ import {
   type AudioSocketPath,
   type BrowserBootstrap,
   BrowserReauthRequiredError,
+  effectiveOrigin,
   endpointUrl,
   GATEWAY_TICKET_MINT_TIMEOUT_MS,
   gatewaySocketUrl,
@@ -46,7 +47,7 @@ function connectionFor(
     throw webappSignInRequired()
   }
 
-  const baseUrl = `${window.location.origin}${bootstrap.basePath}`
+  const baseUrl = `${effectiveOrigin()}${bootstrap.basePath}`
 
   return {
     authMode: bootstrap.authRequired ? 'oauth' : 'token',
@@ -56,7 +57,7 @@ function connectionFor(
     mode: 'remote',
     nativeOverlayWidth: 0,
     profile: profile || undefined,
-    remoteHost: window.location.host,
+    remoteHost: new URL(baseUrl).host,
     remoteKind: 'url',
     sharedPrimary: ridesWithProfile(profile) && servedHere,
     source: 'settings',
@@ -80,7 +81,7 @@ function browserConnectionConfig(bootstrap: BrowserBootstrap, profile?: null | s
     remoteTokenPreview: null,
     remoteTokenSet: Boolean(bootstrap.token),
     secureTokenStorage: false,
-    remoteUrl: `${window.location.origin}${bootstrap.basePath}`,
+    remoteUrl: `${effectiveOrigin()}${bootstrap.basePath}`,
     sshHost: '',
     sshKeyPath: '',
     sshPort: null,
@@ -245,7 +246,7 @@ export function createBrowserConnectionBridge({
   return {
     getAgentRoster: async () => {
       const [profiles, remote] = await Promise.all([installedProfiles(), relayedRoster()])
-      const connectionLabel = relays?.localLabel() || window.location.host
+      const connectionLabel = relays?.localLabel() || new URL(effectiveOrigin()).host
 
       return {
         agents: [
@@ -359,7 +360,7 @@ export function createBrowserConnectionBridge({
     },
     oauthLoginConnectionConfig: async (remoteUrl: string, identity?: DesktopOauthLoginOptions) => {
       // Another gateway's sign-in runs on the serving gateway for its saved connection.
-      if (!sameGateway(remoteUrl, `${window.location.origin}${bootstrap.basePath}`)) {
+      if (!sameGateway(remoteUrl, `${effectiveOrigin()}${bootstrap.basePath}`)) {
         if (!relays) {
           return {
             baseUrl: remoteUrl,
@@ -375,7 +376,7 @@ export function createBrowserConnectionBridge({
         return signInSavedConnection(api, relays, remoteUrl, identity)
       }
 
-      const target = new URL(`${bootstrap.basePath}/login`, window.location.origin)
+      const target = new URL(`${bootstrap.basePath}/login`, effectiveOrigin())
       target.searchParams.set('next', `${window.location.pathname}${window.location.search}${window.location.hash}`)
       navigateToBrowserLogin(new BrowserReauthRequiredError('Sign in required', target.href))
 
@@ -405,7 +406,7 @@ export function createBrowserConnectionBridge({
         throw new Error(`Sign out failed (${response.status})`)
       }
 
-      const login = new URL(`${bootstrap.basePath}/login`, window.location.origin)
+      const login = new URL(`${bootstrap.basePath}/login`, effectiveOrigin())
       navigateToBrowserLogin(new BrowserReauthRequiredError('Signed out', login.href))
 
       return { connected: false, ok: true }
@@ -436,7 +437,7 @@ export function createBrowserConnectionBridge({
     // Only the serving gateway is reachable before a connection is saved; a saved one is tested
     // from its row (`connections.test`), through the serving gateway with its saved credential.
     testConnectionConfig: async payload => {
-      const own = `${window.location.origin}${bootstrap.basePath}`
+      const own = `${effectiveOrigin()}${bootstrap.basePath}`
 
       return !payload?.remoteUrl || sameGateway(payload.remoteUrl, own)
         ? { baseUrl: own, ok: true, reachable: true, version: null }

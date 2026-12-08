@@ -1,9 +1,10 @@
 name: Android fork
 
 # Fork-owned CI for the `android` branch (ticket #15 scaffolding).
-# - web-build: the upstream web app still builds.
-# - debug-apk: once the Capacitor shell lands (ticket #17), every push also
-#   produces a debug APK. Until then its steps gate themselves off.
+# - webapp-build: the Hermes WEBAPP (apps/desktop) builds — this is the
+#   frontend the Android app wraps (corrected 2026-12-08; the first shell
+#   bundled the dashboard in web/ by mistake).
+# - debug-apk: builds the Capacitor shell in apps/desktop into a debug APK.
 
 on:
   push:
@@ -12,66 +13,48 @@ on:
     branches: [android]
 
 jobs:
-  web-build:
-    name: Web build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up package manager
-        uses: ./.github/actions/setup-pm
-        with:
-          toolchain: node
-      - name: Install (web workspace)
-        run: pnpm install --frozen-lockfile --filter web...
-      - name: Build web
-        run: pnpm --filter web build
-
-  debug-apk:
-    name: Debug APK
-    needs: web-build
+  webapp-build:
+    name: Webapp build
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Gate on the Capacitor shell (ticket #17)
-        id: gate
-        run: |
-          if [ -d web/android ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "web/android does not exist yet — Capacitor shell (ticket #17) has not landed; skipping APK build."
-          fi
       - name: Set up package manager
-        if: steps.gate.outputs.present == 'true'
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: node
+      - name: Build the webapp bundle
+        run: pnpm --filter ./apps/desktop run build:webapp
+
+  debug-apk:
+    name: Debug APK
+    needs: webapp-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up package manager
         uses: ./.github/actions/setup-pm
         with:
           toolchain: node
       - name: Set up JDK 21
-        if: steps.gate.outputs.present == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install (web workspace)
-        if: steps.gate.outputs.present == 'true'
-        run: pnpm install --frozen-lockfile --filter web...
-      - name: Build bundled web assets
-        if: steps.gate.outputs.present == 'true'
-        run: pnpm --filter web build:capacitor
+      - name: Install (workspace, no native builds)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the webapp bundle
+        run: pnpm --filter ./apps/desktop run build:webapp
       - name: Sync Capacitor
-        if: steps.gate.outputs.present == 'true'
-        working-directory: web
+        working-directory: apps/desktop
         run: pnpm exec cap sync android
       - name: Assemble debug APK
-        if: steps.gate.outputs.present == 'true'
-        working-directory: web/android
+        working-directory: apps/desktop/android
         run: ./gradlew assembleDebug
       - name: Upload debug APK
-        if: steps.gate.outputs.present == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: hermes-android-debug
-          path: web/android/app/build/outputs/apk/debug/*.apk
+          path: apps/desktop/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
