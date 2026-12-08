@@ -149,11 +149,13 @@ def test_a_stored_handoff_keeps_its_own_list_and_an_unstored_one_carries_it(home
         msgs = msgs + _next_batch(rnd + 1)
 
 
-def test_an_unstored_handoff_in_the_protected_head_keeps_its_archives_listed():
+def test_an_unstored_handoff_in_the_protected_head_keeps_its_archives_listed(home):
     """Assembly drops a standalone handoff from the protected head; its archive paths must then move into
     the new list rather than be counted as "kept" by a row the committed transcript no longer has."""
     from agent.context_compressor import _HandoffScan
     from tools.results import ARCHIVE_LIST_HEADING, pruned_archive_refs
+    (home / "cache" / "pruned").mkdir(parents=True)
+    (home / "cache" / "pruned" / "old.txt").write_text("the bytes", encoding="utf-8")
     c = _compressor()
     old = {"role": "user", COMPRESSED_SUMMARY_METADATA_KEY: True, "content": c._with_summary_prefix("old")
            + f"\n\n{ARCHIVE_LIST_HEADING}\n- ~/.hermes/cache/pruned/old.txt"}
@@ -162,6 +164,25 @@ def test_an_unstored_handoff_in_the_protected_head_keeps_its_archives_listed():
                         previous_summary_before=None, has_user_turn_before=True)
     out = c._assemble_with_archive_list(rows, 1, 2, scan, c._with_summary_prefix("new"))
     assert pruned_archive_refs(out) == {"cache/pruned/old.txt"}
+
+
+def test_a_failed_reads_echoed_path_is_not_listed_as_an_archive(home):
+    """A miss echoes the path it was handed, so the scrape sees a name the model composed; the list must
+    not hand that path back as an "exact original" at the next compaction."""
+    from agent.context_compressor import _HandoffScan
+    from tools.results import ARCHIVE_LIST_HEADING
+    c = _compressor()
+    asked = "~/.hermes/cache/pruned/s1_20261207T000608Z_terminal_ddebc9b7.json"
+    rows = [
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {
+            "name": "read_file", "arguments": json.dumps({"path": asked})}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": f"[read_file] read {asked} (0 lines) FAILED"},
+        {"role": "user", "content": "go on"},
+    ]
+    scan = _HandoffScan(turns_to_summarize=[], summary_indices=set(), tail_start=2,
+                        previous_summary_before=None, has_user_turn_before=True)
+    out = c._assemble_with_archive_list(rows, 0, 2, scan, c._with_summary_prefix("new"))
+    assert ARCHIVE_LIST_HEADING not in "\n".join(str(m.get("content")) for m in out)
 
 
 def test_stripping_removes_only_generated_list_blocks_not_a_quoted_heading():

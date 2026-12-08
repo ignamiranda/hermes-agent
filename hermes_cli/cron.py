@@ -343,9 +343,23 @@ def cron_tick():
 
 
 def cron_runs(job_id: Optional[str] = None, limit: int = 20):
-    """Show indexed durable cron execution history."""
+    """Show indexed durable cron execution history.
+    
+    When job_id is provided, filters to that job. Otherwise, only shows executions
+    for jobs that exist in jobs.json (skipping phantoms from deleted jobs).
+    """
     from cron.executions import list_executions
-    records = list_executions(job_id=job_id, limit=limit)
+    from cron.jobs import load_jobs
+    
+    if job_id:
+        records = list_executions(job_id=job_id, limit=limit)
+    else:
+        # Filter to only jobs that exist in jobs.json to avoid reporting
+        # executions for deleted jobs that no longer have a corresponding entry.
+        jobs = load_jobs()
+        active_job_ids = [str(j.get("id")) for j in jobs if j.get("id")]  # type: ignore[arg-type]
+        records = list_executions(job_ids=active_job_ids, limit=limit) if active_job_ids else []
+    
     if not records:
         print("No cron execution attempts recorded.")
         return

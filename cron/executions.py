@@ -651,14 +651,25 @@ def give_up_execution(execution_id: str, *, reason: str) -> bool:
 
 
 def list_executions(
-    *, job_id: Optional[str] = None, limit: int = 50, before_claimed_at: Optional[str] = None,
+    *, job_id: Optional[str] = None, job_ids: Optional[list[str]] = None, limit: int = 50, before_claimed_at: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    """Return indexed, newest-first execution history with cursor pagination."""
+    """Return indexed, newest-first execution history with cursor pagination.
+    
+    When job_id is provided, filters to a single job. When job_ids is provided, 
+    filters to any of those jobs (skipping phantoms from deleted jobs when used
+    with known job IDs from jobs.json). When neither is provided, returns all rows.
+    """
     clauses: list[str] = []
     params: list[Any] = []
     if job_id is not None:
         clauses.append("job_id=?")
         params.append(str(job_id))
+    elif job_ids:
+        clean = [str(jid) for jid in dict.fromkeys(job_ids) if jid]
+        if clean:
+            placeholders = ",".join("?" for _ in clean)
+            clauses.append(f"job_id IN ({placeholders})")
+            params.extend(clean)
     if before_claimed_at is not None:
         # Same (instant, text) key as the ORDER BY, so a page never skips or repeats a row.
         clauses.append("(julianday(claimed_at), claimed_at) < (julianday(?), ?)")
