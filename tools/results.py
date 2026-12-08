@@ -762,6 +762,22 @@ def strip_archive_list(summary: str) -> str:
     return _ARCHIVE_LIST_BLOCK_RE.sub("", summary).rstrip() if ARCHIVE_LIST_HEADING in summary else summary
 
 
+def pruned_archive_present(ref: str) -> bool:
+    """True when *ref* names a ``cache/pruned`` file that is on disk now.
+
+    *ref* is a path harvested from transcript text, so it may name a file no writer ever made: a failed
+    ``read_file`` echoes the path it was handed, and a model that composed it (or quoted it out of a
+    document) turns its own miss into a reference. A path that names no ``cache/pruned`` archive is not an
+    archive reference at all and reports True, so a caller filtering harvested anchors keeps it.
+    """
+    from hermes_constants import get_hermes_home
+
+    match = re.search(r"cache/pruned/([A-Za-z0-9_.-]+)", ref.replace("\\", "/"))
+    if match is None:
+        return True
+    return (get_hermes_home() / PRUNED_SUBDIR / match.group(1)).is_file()
+
+
 def _row_text(row: Any) -> str:
     content = row.get("content") if isinstance(row, dict) else None
     return content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, default=str)
@@ -773,18 +789,26 @@ def pruned_archive_refs(rows: Any) -> set[str]:
 
 
 def archive_list_for_summary(named: set[str], kept: list[dict[str, Any]]) -> str:
-    """The *named* archives no row of *kept* (the committed transcript, summary included) points at, as a
-    deterministic list to append to the committed summary; ``""`` when none. The generated summary may drop
-    a pointer: this list keeps the model's recovery path, and the reference the retention sweep reads,
-    whatever the summarizer wrote."""
+    """The *named* archives that are on disk and that no row of *kept* (the committed transcript, summary
+    included) points at, as a deterministic list to append to the committed summary; ``""`` when none.
+
+    *named* is a text scrape, so it also holds names no writer ever made: a failed ``read_file`` echoes the
+    path it was handed, and a model that composes a plausible ``cache/pruned`` name — or quotes one out of a
+    document — turns its own miss into a reference. The heading promises "exact originals", so only a file
+    that is there gets listed; a phantom is otherwise handed back to the model at every compaction, which is
+    the miss the list was meant to spare it. The generated summary may drop a pointer: this list keeps the
+    model's recovery path, and the reference the retention sweep reads, whatever the summarizer wrote."""
     from hermes_constants import get_hermes_home
 
-    missing = named - pruned_archive_refs(kept)
-    if not missing:
-        return ""
     home = get_hermes_home()
+    missing = named - pruned_archive_refs(kept)
+    present = [ref for ref in sorted(missing) if (home / ref).is_file()]
+    if dropped := len(missing) - len(present):
+        logger.debug("archive list: %d named reference(s) have no file on disk", dropped)
+    if not present:
+        return ""
     return "\n\n" + ARCHIVE_LIST_HEADING + "".join(
-        f"\n- {_archive_stub_path(str(home / ref))}" for ref in sorted(missing))
+        f"\n- {_archive_stub_path(str(home / ref))}" for ref in present)
 
 
 def discard_archives(paths: list[str]) -> None:

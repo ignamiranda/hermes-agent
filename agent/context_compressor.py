@@ -60,7 +60,7 @@ from session_rules.turns import carry_summary_into_replay_sidecars, drop_stale_a
 from persistence.core.errors import PersistenceError
 from tools.todo_tool import TODO_INJECTION_HEADER
 from tools.patch_parser import patch_shape
-from tools.results import strip_archive_list
+from tools.results import pruned_archive_present, strip_archive_list
 from session_rules.turns import _content_text_for_contains, is_compaction_summary_message, is_compression_continuation_marker, user_originated_turn_view
 from session_rules.turns import (
     _BACKGROUND_PROCESS_NOTIFICATION_PREFIX,
@@ -984,6 +984,12 @@ def _build_anchor_index(turns: list[dict[str, Any]]) -> str:
         for n, m in enumerate(pattern.finditer(text)):
             val = m.group(0).strip().rstrip(".,;:")
             if val.lower() in _ANCHOR_NOISE:
+                continue
+            # The files category harvests any path-shaped token, so it also picks up a cache/pruned name a
+            # failed read echoed back. The summary already names only archives that exist (archive_list_for_summary);
+            # an anchor that names a file no writer made hands the model the same phantom back at the next
+            # compaction, so drop it here too. Every other category is untouched.
+            if label == "files" and not pruned_archive_present(val):
                 continue
             counts[val] = counts.get(val, 0) + 1
             last_seen[val] = n
