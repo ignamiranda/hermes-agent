@@ -41,7 +41,7 @@ def test_a_name_with_no_file_is_not_listed_next_to_one_that_exists(home):
 def test_a_quoted_example_is_not_an_archive(home):
     """``cache/pruned/...`` scraped out of a document is a name a writer never made."""
     real = _real_ref()
-    block = archive_list_for_summary({f"cache/pruned/...", real}, [])
+    block = archive_list_for_summary({"cache/pruned/...", real}, [])
     assert _listed(block) == [real.rsplit("/", 1)[1]]
 
 

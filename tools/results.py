@@ -76,7 +76,7 @@ def _configured_mcp_result_size() -> int:
     can merge without a key rename.
     """
     try:
-        from hermes_cli.config import load_config_readonly
+        from hermes_cli.config import load_config_readonly  # health: allow PLC0415 -- keep CLI startup lean by deferring config load
         data = load_config_readonly()
         block = data.get("tool_budget") if isinstance(data, dict) else None
         raw = block.get("mcp_result_size_chars") if isinstance(block, dict) else None
@@ -189,7 +189,7 @@ def get_tool_output_limits() -> dict[str, int]:
     if cached is not None:
         return cached
     try:
-        from hermes_cli.config import load_config
+        from hermes_cli.config import load_config  # health: allow PLC0415 -- keep CLI startup lean by deferring config load
         cfg = load_config() or {}
         section = cfg.get("tool_output") if isinstance(cfg, dict) else None
     except Exception:
@@ -322,7 +322,7 @@ def _same_call_archive(path: str) -> str | None:
     match = _PRUNED_NAME_RE.match(name)
     if match is None or match["short"] == _EMPTY_CALL_SHORT_ID:
         return None
-    from hermes_constants import get_hermes_home
+    from hermes_constants import get_hermes_home  # health: allow PLC0415 -- lazy import to avoid circular dependency with hermes_dir_acl
     try:
         names = os.listdir(get_hermes_home() / PRUNED_SUBDIR)
     except OSError:  # no archive dir, or unreadable: nothing to promise
@@ -770,7 +770,7 @@ def pruned_archive_present(ref: str) -> bool:
     document) turns its own miss into a reference. A path that names no ``cache/pruned`` archive is not an
     archive reference at all and reports True, so a caller filtering harvested anchors keeps it.
     """
-    from hermes_constants import get_hermes_home
+    from hermes_constants import get_hermes_home  # health: allow PLC0415 -- lazy import to avoid circular dependency with hermes_dir_acl
 
     match = re.search(r"cache/pruned/([A-Za-z0-9_.-]+)", ref.replace("\\", "/"))
     if match is None:

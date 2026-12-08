@@ -60,7 +60,7 @@ def test_cron_runs_with_no_live_jobs_reports_nothing(monkeypatch, tmp_path, caps
 
     executions = _point_ledger(monkeypatch, tmp_path)
     executions.create_execution("deleted-job", source="builtin")
-    monkeypatch.setattr(jobs_module, "load_jobs", lambda: [])
+    monkeypatch.setattr(jobs_module, "load_jobs", list)
 
     cli.cron_runs(limit=20)
     out = capsys.readouterr().out
