@@ -5,11 +5,17 @@
 lefthook: "sh -c 'if test -f scripts/run-lefthook; then exec sh scripts/run-lefthook $0 $*; fi; echo git hooks skipped: this checkout has no scripts/run-lefthook >&2'"
 
 # `just` for the jobs, resolved only for a job whose glob matched (scripts/hook-just), so a
-# commit no job matches never sets up an environment. Absolute: `root:` jobs run in a subdir.
+# commit no job matches never sets up an environment.
+# No double quotes in this value: lefthook wraps a job's `run` in them (`sh.exe -c "..."` on
+# Windows), so one nested quote truncates the command and every job dies with
+# `-u: -c: line 2: unexpected EOF while looking for matching ')'`.
+# `--show-cdup`, not `--show-toplevel`: it answers relative to the directory lefthook starts
+# the job in — nothing at the root, `../../` for a `root:` job — which is where the shell
+# resolves it, so no absolute path has to be embedded.
 # `env -u GIT_DIR`: git exports GIT_DIR to hooks in a linked worktree, and with it set
-# `--show-toplevel` answers the job's cwd (apps/desktop/), not the checkout.
+# `--show-cdup` answers the worktree's own root, not the checkout.
 templates:
-  just: sh "$(env -u GIT_DIR git rev-parse --show-toplevel)/scripts/hook-just"
+  just: sh $(env -u GIT_DIR git rev-parse --show-cdup)scripts/hook-just
 
 pre-commit:
   jobs:
