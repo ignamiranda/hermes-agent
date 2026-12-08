@@ -54,7 +54,14 @@ _GATE_PUBLIC_PREFIXES: tuple[str, ...] = (
 # and log an auto-SSO ``login_start`` with no sign-in behind it. The browser fetches the Webapp's
 # notification worker again for each update check, which a notification click can start long after
 # the sign-in expired; a redirect there fails the update and starts the same stray ``login_start``.
-_GATE_PUBLIC_FILES: frozenset[str] = frozenset({"/apple-touch-icon.png", "/notification-worker.js"})
+_GATE_PUBLIC_FILES: frozenset[str] = frozenset({
+    "/apple-touch-icon.png", "/notification-worker.js",
+    # The Webapp's install artwork. Chrome fetches the manifest and every icon it names while it
+    # builds the home-screen app, and does so before a session exists, so gating any of them drops
+    # the install back to a browser shortcut with an address bar. They carry no data: the manifest
+    # is static branding and the icons are the same mark as ``/apple-touch-icon.png``.
+    "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png",
+})
 
 
 def _path_is_public(path: str) -> bool:
