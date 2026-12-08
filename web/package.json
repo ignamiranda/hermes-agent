@@ -19,7 +19,10 @@
     "build:capacitor": "vite build --outDir dist-capacitor"
   },
   "dependencies": {
+    "@aparajita/capacitor-secure-storage": "^8.0.1",
     "@capacitor/android": "^8.6.2",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
     "@capacitor/core": "^8.6.2",
     "@hermes/shared": "workspace:*",
     "@nous-research/ui": "0.19.1",

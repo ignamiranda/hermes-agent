@@ -9,6 +9,7 @@ import {
   getManagementProfile,
   setManagementProfile,
 } from "./api";
+import { backendAccessToken, setBackendAccessToken } from "./backend-config";
 
 const reloadMocks = vi.hoisted(() => ({
   attemptDashboardTokenReloadOnce: vi.fn(() => false),
@@ -449,10 +450,11 @@ describe("native backend transport (ticket #18)", () => {
       writable: true,
     });
     window.localStorage.setItem("hermes.backendOrigin", BACKEND);
-    window.localStorage.setItem("hermes.backendAccessToken", "native-tok");
+    setBackendAccessToken("native-tok");
   });
 
   afterEach(() => {
+    setBackendAccessToken(null);
     Reflect.deleteProperty(window, "Capacitor");
     Reflect.deleteProperty(window, "localStorage");
   });
@@ -513,7 +515,7 @@ describe("native backend transport (ticket #18)", () => {
     );
 
     await expect(fetchJSON("/api/status")).rejects.toThrow();
-    expect(window.localStorage.getItem("hermes.backendAccessToken")).toBeNull();
+    expect(backendAccessToken()).toBeNull();
     expect(reloadMocks.attemptDashboardTokenReloadOnce).not.toHaveBeenCalled();
   });
 });

@@ -22,6 +22,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Fork (ticket #19): native sign-in callback. The instance
+                 redirects to com.ignaciomiranda.hermes://auth/callback
+                 after login; this filter delivers it to the app, where
+                 @capacitor/app surfaces it as appUrlOpen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.ignaciomiranda.hermes" android:host="auth" />
+            </intent-filter>
+
         </activity>
 
         <provider

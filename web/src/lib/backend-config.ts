@@ -8,11 +8,15 @@
 // picked here and the API layer re-bases its requests onto that origin,
 // bearer-only (see api-request-scope.ts and api.ts).
 //
-// Storage is localStorage for now; #19 moves the token behind the
-// platform keystore without changing this module's interface.
+// Storage: the origin (not a secret) persists in localStorage. The access
+// token lives in memory only (ticket #19) — it is set by native-auth after
+// sign-in or a refresh and dies with the app process. The refresh token
+// never passes through here; native-auth keeps it in keystore-backed
+// secure storage.
 
 const ORIGIN_KEY = "hermes.backendOrigin";
-const TOKEN_KEY = "hermes.backendAccessToken";
+
+let memoryAccessToken: string | null = null;
 
 declare global {
   interface Window {
@@ -83,20 +87,14 @@ export function setConfiguredBackendOrigin(raw: string | null): void {
   }
 }
 
-/** The bearer token for the configured Instance (native flow, #16/#19). */
+/** The bearer access token for the configured Instance (native flow). */
 export function backendAccessToken(): string | null {
   if (!isNativeShell()) return null;
-  return storage()?.getItem(TOKEN_KEY) || null;
+  return memoryAccessToken;
 }
 
 export function setBackendAccessToken(token: string | null): void {
-  const store = storage();
-  if (!store) return;
-  if (token === null) {
-    store.removeItem(TOKEN_KEY);
-  } else {
-    store.setItem(TOKEN_KEY, token);
-  }
+  memoryAccessToken = token;
 }
 
 /** True when ``url`` is an absolute URL on the configured Instance origin. */

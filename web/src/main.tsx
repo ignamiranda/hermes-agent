@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import "./index.css";
 import App from "./App";
+import NativeGate from "./components/NativeGate";
 import { ProfileProvider } from "./contexts/ProfileProvider";
 import { SystemActionsProvider } from "./contexts/SystemActions";
 import { I18nProvider } from "./i18n";
@@ -25,7 +26,11 @@ createRoot(document.getElementById("root")!).render(
         <SystemActionsProvider>
           {/* Above App, so its plugin loader follows the selected profile. */}
           <ProfileProvider>
-            <App />
+            {/* Fork (ticket #19): in the native shell, session restore and
+                onboarding gate the dashboard; a no-op in the browser. */}
+            <NativeGate>
+              <App />
+            </NativeGate>
           </ProfileProvider>
         </SystemActionsProvider>
       </ThemeProvider>

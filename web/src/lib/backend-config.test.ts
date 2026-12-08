@@ -64,7 +64,7 @@ describe("normalizeBackendOrigin", () => {
 describe("configured backend (ticket #18)", () => {
   it("is inert in a browser even when storage was seeded", () => {
     window.localStorage.setItem("hermes.backendOrigin", "https://pc.example:9119");
-    window.localStorage.setItem("hermes.backendAccessToken", "tok");
+    setBackendAccessToken("tok");
     expect(isNativeShell()).toBe(false);
     expect(configuredBackendOrigin()).toBeNull();
     expect(backendAccessToken()).toBeNull();
