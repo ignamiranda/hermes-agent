@@ -875,6 +875,19 @@ def _allowlisted(command: str) -> dict:
     return allowlisted_result(rule, "; ".join(text for _, text in findings))
 
 
+def _unreadable_payload_advice(keys: list[str]) -> str:
+    """Deny advice naming the route the guard accepts, for payloads blocked for being unreadable.
+
+    ``-e/-c`` one-liners and heredocs are refused because the script text cannot be reviewed; a
+    file on disk can be, so naming that route makes the first block the last. Destructive classes
+    keep the generic sentence on purpose: naming a way around them would coach around the guard.
+    """
+    if any("execution via" in key for key in keys):
+        return ("Write the script to a file with write_file, then run it as a file "
+                "(python script.py): a file can be reviewed, an inline payload cannot.")
+    return "Find an alternative approach that avoids this command."
+
+
 def _unattended_deny(command: str, ctx: _Unattended) -> dict | None:
     """Deny-mode handling for one unattended context (cron / -q / webhook); None = allow."""
     if ctx.mode() != "deny":
@@ -887,7 +900,8 @@ def _unattended_deny(command: str, ctx: _Unattended) -> dict | None:
     pending = _unapproved_findings(command, _is_permanently_approved)
     if pending is not None:
         keys, description = pending
-        result = block(f"Command flagged as dangerous ({description})")
+        result = block(f"Command flagged as dangerous ({description})",
+                       advice=_unreadable_payload_advice(keys))
         if ctx.name == "single_query":
             result.update(pattern_key=keys[0], description=description)
         return result
