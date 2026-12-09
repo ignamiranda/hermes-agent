@@ -268,3 +268,19 @@ def test_crlf_blob_measures_like_lf(tmp_path, monkeypatch):
         results[name] = sorted((f.rule, f.scope, f.line, f.allowed_reason) for f in findings)
     assert results["lf"] == [("BLE001", "other", 4, "boundary"), ("S110", "other", 4, "boundary")]
     assert results["crlf"] == results["lf"]
+
+
+# --- the local comparison base follows the freshest main, never a stale fork mirror ---
+
+
+def test_default_base_takes_the_newer_fork_point_over_a_stale_origin_mirror(tmp_path):
+    """A fork's origin/main can trail upstream/main; the stale mirror must not judge upstream work."""
+    repo, stale = _repo(tmp_path)
+    _git(repo, "update-ref", "refs/remotes/origin/main", stale)
+    fresh = _commit(repo, {"pkg/b.py": "B = 1\n"})
+    _git(repo, "update-ref", "refs/remotes/upstream/main", fresh)
+    _git(repo, "checkout", "-q", "-b", "personal")
+    head = _commit(repo, {"pkg/c.py": "C = 1\n"})
+
+    assert head != fresh
+    assert gitio.default_base(repo) == fresh

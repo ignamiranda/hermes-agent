@@ -74,15 +74,22 @@ def _git(repo: Path, *args: str, check: bool = True) -> str:
 
 
 def default_base(repo: Path, head: str | None) -> str:
-    """Merge-base of the judged commit (HEAD for a tree or the working tree) with origin/main."""
+    """Merge-base of the judged commit with the furthest-reaching local main.
+
+    A fork's ``origin/main`` mirror can sit behind the canonical ``upstream/main``; judging
+    against it would treat every upstream commit the head already carries as newly added.
+    """
     tip = "HEAD"
     if head and _git(repo, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}", check=False).strip():
         tip = head
-    for ref in ("origin/main", "main"):
-        out = _git(repo, "merge-base", tip, ref, check=False).strip()
-        if out:
-            return out
-    raise GitError("no merge-base with origin/main or main; pass --base")
+    bases = {
+        out
+        for ref in ("origin/main", "upstream/main", "main")
+        if (out := _git(repo, "merge-base", tip, ref, check=False).strip())
+    }
+    if not bases:
+        raise GitError("no merge-base with origin/main, upstream/main or main; pass --base")
+    return min(bases, key=lambda base: int(_git(repo, "rev-list", "--count", f"{base}..{tip}").strip()))
 
 
 def _parse_raw(out: str) -> list[Change]:

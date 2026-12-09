@@ -50,12 +50,21 @@ def commit_or_none(repo: Path, rev: str) -> str | None:
 
 
 def default_base(repo: Path, tip: str = "HEAD") -> str:
-    """Merge-base of ``tip`` with origin/main (local runs); CI passes ``--base`` explicitly."""
-    for ref in ("origin/main", "main"):
-        out = git(repo, "merge-base", tip, ref, check=False).strip()
-        if out:
-            return out
-    raise RuntimeError("no merge-base with origin/main or main; pass --base")
+    """Merge-base of ``tip`` with the furthest-reaching local main; CI passes ``--base``.
+
+    A fork checkout carries its own ``origin/main`` mirror beside the canonical
+    ``upstream/main``, and either can be stale. A stale one judges every commit ``tip``
+    already carries from the newer main as "new" work, so take the newest merge-base:
+    the one with the fewest commits between the shared history and ``tip``.
+    """
+    bases = {
+        out
+        for ref in ("origin/main", "upstream/main", "main")
+        if (out := git(repo, "merge-base", tip, ref, check=False).strip())
+    }
+    if not bases:
+        raise RuntimeError("no merge-base with origin/main, upstream/main or main; pass --base")
+    return min(bases, key=lambda base: int(git(repo, "rev-list", "--count", f"{base}..{tip}").strip()))
 
 
 @dataclass(frozen=True)

@@ -179,14 +179,12 @@ def _is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool:
 
 
 def _try_default_base(repo: Path, tip: str) -> str | None:
-    """Merge-base with ``origin/main`` (or ``main`` when distinct from ``tip``)."""
-    mb = gitio.git(repo, "merge-base", tip, "origin/main", check=False).strip()
-    if mb:
-        return mb
-    mb = gitio.git(repo, "merge-base", tip, "main", check=False).strip()
-    if mb and mb != tip:
-        return mb
-    return None
+    """The furthest-reaching local main's merge-base, or None (a fork mirror can be stale)."""
+    try:
+        base = gitio.default_base(repo, tip)
+    except RuntimeError:
+        return None
+    return None if base == tip else base
 
 
 def _resolve_push_base(
