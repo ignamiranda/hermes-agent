@@ -1,4 +1,4 @@
-import { BUILTIN_PERSONALITIES, foldPersonalityName } from '@/lib/personalities'
+import { BUILTIN_PERSONALITIES, BUILTIN_PERSONALITY_PROMPTS, foldPersonalityName } from '@/lib/personalities'
 import type { HermesConfigRecord } from '@/types/hermes'
 
 import { setNested } from './helpers'
@@ -91,6 +91,37 @@ function promptText(value: unknown): string {
  *  `tone` and `style` (`render_personality_prompt`), which this form keeps but does not show. */
 function rendersWithoutPrompt(value: unknown): boolean {
   return isRecord(value) && [value.tone, value.style].some(part => Boolean(part) && promptText(part) !== '')
+}
+
+/** A definition as prompt text, the way the runtime renders it (`render_personality_prompt`):
+ *  a string or list of lines as-is, a structured entry with its `tone` and `style` appended. */
+function renderPrompt(value: unknown): string {
+  if (!isRecord(value)) {
+    return promptText(value)
+  }
+
+  const parts = [
+    promptText(value.system_prompt),
+    promptText(value.tone) ? `Tone: ${promptText(value.tone)}` : '',
+    promptText(value.style) ? `Style: ${promptText(value.style)}` : ''
+  ]
+
+  return parts.filter(Boolean).join('\n')
+}
+
+/** The overlay text a personality actually contributes, verbatim. A user entry wins over the
+ *  built-in of the same name, exactly as `available_personalities` overlays them; a neutral or
+ *  unknown name contributes nothing. */
+export function personalityPromptText(config: HermesConfigRecord, name: unknown): string {
+  const key = foldPersonalityName(name)
+
+  if (!key) {
+    return ''
+  }
+
+  const custom = findCustomPersonality(config, key)
+
+  return custom ? renderPrompt(custom.value) : (BUILTIN_PERSONALITY_PROMPTS[key] ?? '')
 }
 
 /** Every shape the config accepts (`config_defaults`): a prompt string or list of lines, or

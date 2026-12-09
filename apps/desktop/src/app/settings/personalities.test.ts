@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
+import type { HermesConfigRecord } from '@/types/hermes'
+
 import {
   draftFromPersonality,
   findCustomPersonality,
+  personalityPromptText,
   validatePersonalityDraft,
   withoutPersonality,
   withPersonality
@@ -19,6 +22,34 @@ describe('withoutPersonality', () => {
 
     expect(config.personalities).toEqual({ bard: 'Sing.' })
     expect(unset).toEqual([['personalities', 'constructor']])
+  })
+})
+
+describe('personalityPromptText', () => {
+  const config = (value: Record<string, unknown>) => value as HermesConfigRecord
+
+  it('returns the built-in prompt verbatim', () => {
+    expect(personalityPromptText(config({}), 'concise')).toBe(
+      'You are a concise assistant. Keep responses brief and to the point.'
+    )
+  })
+
+  it('lets a user entry win over the built-in of the same name', () => {
+    expect(personalityPromptText(config({ agent: { personalities: { pirate: 'Talk like a librarian.' } } }), 'pirate')).toBe(
+      'Talk like a librarian.'
+    )
+  })
+
+  it('renders a structured entry with its tone and style, as the runtime does', () => {
+    const own = config({ personalities: { boss: { system_prompt: 'Be terse.', tone: 'dry', style: 'plain' } } })
+
+    expect(personalityPromptText(own, 'boss')).toBe('Be terse.\nTone: dry\nStyle: plain')
+  })
+
+  it('answers empty for a neutral spelling or a name nothing defines', () => {
+    expect(personalityPromptText(config({}), '')).toBe('')
+    expect(personalityPromptText(config({}), 'default')).toBe('')
+    expect(personalityPromptText(config({}), 'no-such-personality')).toBe('')
   })
 })
 

@@ -60,6 +60,34 @@ describe('choice sheet', () => {
     expect(onSelect).toHaveBeenNthCalledWith(2, '')
   })
 
+  it('shows the selected row’s own text, and only that row’s', () => {
+    const text: Record<string, string> = { concise: 'Keep it short.', pirate: 'Arrr, matey.' }
+
+    render(
+      <ChoiceSheet
+        describeSelected={value => text[value]}
+        description="Style"
+        onClose={() => {}}
+        onSelect={async () => {}}
+        options={[
+          { label: 'Default', value: '' },
+          { label: 'Concise', value: 'concise' },
+          { label: 'Pirate', value: 'pirate' }
+        ]}
+        title="Conversation style"
+        value="concise"
+      />
+    )
+
+    expect(screen.getByText('Keep it short.')).toBeTruthy()
+    expect(screen.queryByText('Arrr, matey.')).toBeNull()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Pirate' }))
+
+    expect(screen.queryByText('Keep it short.')).toBeNull()
+    expect(screen.getByText('Arrr, matey.')).toBeTruthy()
+  })
+
   it('offers More settings as the one-click way to the full editor', () => {
     function Probe() {
       return <span data-testid="location">{`${useLocation().pathname}${useLocation().search}`}</span>

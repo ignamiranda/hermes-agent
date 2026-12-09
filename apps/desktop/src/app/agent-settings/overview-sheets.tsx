@@ -18,6 +18,7 @@ import { $profileColors, profileLabel } from '@/store/profile'
 import type { ProfileInfo } from '@/types/hermes'
 
 import { enumOptionsFor, getNested } from '../settings/helpers'
+import { personalityPromptText } from '../settings/personalities'
 
 import { useAgentDialogs } from './agent-dialogs'
 import { agentPageHref } from './agent-page-route'
@@ -105,6 +106,10 @@ interface ChoiceOption {
 }
 
 interface ChoiceSheetProps {
+  /** The listed text for one value, shown on the selected row only — for a list whose rows are
+   *  names that say nothing on their own (a personality, say) and whose chosen value needs its
+   *  own words under the check mark. */
+  describeSelected?: (value: string) => string | undefined
   description: string
   moreHref?: string
   onClose: () => void
@@ -116,7 +121,16 @@ interface ChoiceSheetProps {
 
 /** One option per row; picking one saves at once, and a failed write puts the previous choice back
  *  while the failure banner offers a retry. A sheet that stands in for a fuller page links to it. */
-export function ChoiceSheet({ description, moreHref, onClose, onSelect, options, title, value }: ChoiceSheetProps) {
+export function ChoiceSheet({
+  describeSelected,
+  description,
+  moreHref,
+  onClose,
+  onSelect,
+  options,
+  title,
+  value
+}: ChoiceSheetProps) {
   const copy = useAgentOverviewCopy()
   const name = useId()
   const [selected, setSelected] = useState(value)
@@ -161,26 +175,31 @@ export function ChoiceSheet({ description, moreHref, onClose, onSelect, options,
         />
       )}
       <div className="agent-sheet-card" role="radiogroup">
-        {options.map(option => (
-          <label className="agent-choice-option" data-selected={selected === option.value ? '' : undefined} key={option.value}>
-            <input
-              checked={selected === option.value}
-              className="sr-only"
-              disabled={saving}
-              name={name}
-              onChange={() => void choose(option.value)}
-              type="radio"
-              value={option.value}
-            />
-            <span className="agent-choice-text">
-              <span className="agent-choice-title">{option.label}</span>
-              {option.description && <span className="agent-choice-description">{option.description}</span>}
-            </span>
-            <span aria-hidden className="agent-choice-radio">
-              {selected === option.value && <Codicon name="check" />}
-            </span>
-          </label>
-        ))}
+        {options.map(option => {
+          const rowDescription =
+            option.description ?? (selected === option.value ? describeSelected?.(option.value) : undefined)
+
+          return (
+            <label className="agent-choice-option" data-selected={selected === option.value ? '' : undefined} key={option.value}>
+              <input
+                checked={selected === option.value}
+                className="sr-only"
+                disabled={saving}
+                name={name}
+                onChange={() => void choose(option.value)}
+                type="radio"
+                value={option.value}
+              />
+              <span className="agent-choice-text">
+                <span className="agent-choice-title">{option.label}</span>
+                {rowDescription && <span className="agent-choice-description">{rowDescription}</span>}
+              </span>
+              <span aria-hidden className="agent-choice-radio">
+                {selected === option.value && <Codicon name="check" />}
+              </span>
+            </label>
+          )
+        })}
       </div>
       {moreHref && <SheetMoreLink href={moreHref} label={copy.moreSettings} />}
     </SheetFrame>
@@ -324,6 +343,7 @@ export function ConversationStyleSheet({
 
   return (
     <ChoiceSheet
+      describeSelected={value => personalityPromptText(config.data ?? {}, value)}
       description={copy.sheetStyleDescription}
       moreHref={agentSettingsFullHref(owner, 'chat')}
       onClose={onClose}
