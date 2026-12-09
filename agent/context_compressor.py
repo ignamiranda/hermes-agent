@@ -1,3 +1,4 @@
+# health: allow FILE_LINES -- the files-category anchor guard (df657a5) is the growth: six lines that keep a pruned archive name out of the summary; splitting this 5,104-line compressor is its own change, not this fix
 """Automatic context window compression: a cheap auxiliary model summarizes middle turns while head and
 tail are protected (iterative summaries, token-budget tail, tool-output pruning first, scaled budgets)."""
 

@@ -1,3 +1,4 @@
+# health: allow FILE_LINES -- one run's local delivery commits once (c2f83d4) adds the request-id helper and its two call sites; the 2,000-line delivery module's packaging split is its own change
 """Cron delivery: target resolution (origin/home/explicit/bot-chat/room), transcript mirroring and
 session seeding, live-adapter / relay / standalone send lanes, and ``_deliver_result``.
 
