@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from agent.message_metadata import append_message
 from agent.message_sanitization import close_interrupted_tool_sequence, normalize_provider_tool_call_ids
+from agent.tool_name_hints import resolve_tool_alias
 from session_rules.turns import coalesce_tool_call_id
 from agent.turn_failure_copy import site_copy, stamp_failure
 from hermes_constants import FINISH_REASON_LENGTH
@@ -126,14 +127,16 @@ def validate_tool_calls(
     # earlier turn. Repair against persisted history again in that namespace.
     agent._uniquify_tool_call_ids(tool_calls, taken=taken)
 
-    # Repair mismatched tool names before validating (model hallucinations).
+    # Repair mismatched tool names before validating (model hallucinations): an alias-table hit
+    # (`agent/tool_name_hints.py`: `shell` -> `terminal`) runs the tool it names, and the
+    # spelling repair handles case/separator/`_tool` variants of a name this session offers.
     repaired_ids = set()
     for tc in tool_calls:
         if tc.function.name not in valid_names:
             if _route_deferred_call(agent, tc):
                 repaired_ids.add(id(tc))
                 continue
-            repaired = agent._repair_tool_call(tc.function.name)
+            repaired = resolve_tool_alias(tc.function.name, valid_names) or agent._repair_tool_call(tc.function.name)
             if repaired:
                 agent._vprint(f"{agent.log_prefix}🔧 Auto-repaired tool name: '{tc.function.name}' -> '{repaired}'",
                               force=True, diagnostic=True)

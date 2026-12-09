@@ -35,6 +35,7 @@ from agent.runtime_cwd import resolve_agent_cwd
 from agent.surface_switch import (
     identity_line_value, note_inert_pinned_tools, runtime_host_value, stage_surface_switch_note,
 )
+from agent.tool_name_hints import bounded_tool_catalog, fold_tool_name
 from agent.turn_context import PRE_LLM_BLOCK_EXIT_REASON, PreflightCompressionTimedOut, build_turn_context
 from hermes_cli.observability.shared_metrics_efficiency import record_cache_break, record_prompt_rebuild
 from hermes_cli.plugins_dispatch import held_stream_transforms
@@ -1096,12 +1097,6 @@ def _canonicalize_api_tool_calls(api_messages) -> None:
         am["tool_calls"] = new_tcs
 
 
-def _fold_tool_name(name: str) -> str:
-    """``name`` as ``repair_tool_call`` first reads it: the XML-attribute leak trimmed (a quote or
-    angle bracket past index 0), lowercased, ``-`` and space folded to ``_``."""
-    return (re.split(r"[\"'<>]", name, maxsplit=1)[0] or name).lower().replace("-", "_").replace(" ", "_")
-
-
 def _suggest_tool_name(name: str, valid_tool_names, registered_tool_names=()) -> Optional[str]:
     """Available tool to hint at for a name that did not normalize to any, else None. This only
     feeds a hint: a merely similar name can be a different (even opposite) operation, so the
@@ -1113,7 +1108,7 @@ def _suggest_tool_name(name: str, valid_tool_names, registered_tool_names=()) ->
     this session withholds gets no hint instead of a sibling that does something else. Two names
     tied for closest get no hint either: picking one would steer the model arbitrarily."""
     from difflib import SequenceMatcher
-    cleaned = _fold_tool_name(name)
+    cleaned = fold_tool_name(name)
     words = sorted(cleaned.split("_"))
     reordered = [t for t in valid_tool_names if t != cleaned and sorted(t.split("_")) == words]
     if len(reordered) == 1:
@@ -1129,7 +1124,7 @@ def _suggest_tool_name(name: str, valid_tool_names, registered_tool_names=()) ->
 def _invalid_tool_name_error_content(name: str, valid_tool_names) -> str:
     """Error content for an unknown tool name. A blank name is a model echoing tool-call
     syntax seen in data (#47967) — dumping the catalog feeds that loop, so it gets a terse
-    error; a nonempty wrong name still gets the catalog to self-correct. A name this session
+    error; a nonempty wrong name still gets the bounded catalog to self-correct. A name this session
     withholds (registered, but not among the available tools) is reported missing from this session, with
     no hint; any other name gets a "Did you mean" hint when one available tool is a close match."""
     if not (name or "").strip():
@@ -1139,9 +1134,9 @@ def _invalid_tool_name_error_content(name: str, valid_tool_names) -> str:
             "tool, use a valid name from your tool list; otherwise reply in plain text."
         )
     from tools.registry import registry
-    available = ", ".join(sorted(valid_tool_names))
+    available = bounded_tool_catalog(valid_tool_names)
     registered = set(registry.get_all_tool_names())
-    if _fold_tool_name(name) in registered - set(valid_tool_names):
+    if fold_tool_name(name) in registered - set(valid_tool_names):
         return f"Tool '{name}' does not exist in this session. Available tools: {available}"
     suggestion = _suggest_tool_name(name, valid_tool_names, registered)
     hint = f" Did you mean `{suggestion}`?" if suggestion else ""
