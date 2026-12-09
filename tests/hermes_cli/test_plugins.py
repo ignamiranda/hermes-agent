@@ -154,6 +154,65 @@ class TestPluginDiscovery:
         assert state.error is not None
         assert RELAY_PLUGINS_CONFIG_ENV in state.error
 
+    def test_enabled_plugin_with_no_manifest_warns_once(self, monkeypatch, caplog):
+        """An entry in plugins.enabled that resolves to no manifest anywhere is one WARNING, naming
+        the plugin, where discovery looked for it, and both remedies — not a silent skip."""
+        from hermes_cli import plugins as plugins_mod
+
+        manager = PluginManager()
+        monkeypatch.setattr(manager, "_collect_directory_manifests", list)
+        monkeypatch.setattr(manager, "_scan_entry_points", list)
+        monkeypatch.setattr(plugins_mod, "_get_enabled_plugins", lambda: {"hermes-genui"})
+        monkeypatch.setattr(plugins_mod, "_get_disabled_plugins", lambda: set())
+
+        with caplog.at_level(logging.WARNING, logger="hermes_cli.plugins"):
+            manager.discover_and_load()
+
+        warnings = [r for r in caplog.records
+                    if r.levelno == logging.WARNING and "no manifest was found" in r.getMessage()]
+        assert len(warnings) == 1
+        message = warnings[0].getMessage()
+        assert "hermes-genui" in message
+        assert str(Path(manager.home_path) / "plugins" / "hermes-genui") in message
+        assert "plugins.enabled" in message
+        assert "hermes plugins install hermes-genui" in message
+
+    def test_enabled_plugin_that_loads_warns_nothing_about_missing_manifests(self, monkeypatch, caplog, tmp_path):
+        from hermes_cli import plugins as plugins_mod
+
+        manifest = PluginManifest(
+            name="real-plugin",
+            key="real-plugin",
+            source="user",
+            path=str(tmp_path / "plugins" / "real-plugin"),
+        )
+        manager = PluginManager()
+        monkeypatch.setattr(manager, "_collect_directory_manifests", lambda: [manifest])
+        monkeypatch.setattr(manager, "_scan_entry_points", list)
+        monkeypatch.setattr(manager, "_load_plugin", lambda m: None)
+        monkeypatch.setattr(plugins_mod, "_get_enabled_plugins", lambda: {"real-plugin"})
+        monkeypatch.setattr(plugins_mod, "_get_disabled_plugins", lambda: set())
+
+        with caplog.at_level(logging.WARNING, logger="hermes_cli.plugins"):
+            manager.discover_and_load()
+
+        assert not [r for r in caplog.records if "no manifest was found" in r.getMessage()]
+
+    def test_opt_in_default_logs_no_missing_manifest_warning(self, monkeypatch, caplog):
+        """``plugins.enabled`` absent (None) enables nothing, so nothing is unresolved either."""
+        from hermes_cli import plugins as plugins_mod
+
+        manager = PluginManager()
+        monkeypatch.setattr(manager, "_collect_directory_manifests", list)
+        monkeypatch.setattr(manager, "_scan_entry_points", list)
+        monkeypatch.setattr(plugins_mod, "_get_enabled_plugins", lambda: None)
+        monkeypatch.setattr(plugins_mod, "_get_disabled_plugins", lambda: set())
+
+        with caplog.at_level(logging.WARNING, logger="hermes_cli.plugins"):
+            manager.discover_and_load()
+
+        assert not [r for r in caplog.records if "no manifest was found" in r.getMessage()]
+
     def test_enabled_portable_plugin_registers_components(
         self, tmp_path, monkeypatch
     ):

@@ -36,6 +36,7 @@ from hermes_cli.config import load_config_readonly
 from hermes_cli.config_env_routing import note_loaded_plugin_env
 from hermes_cli.middleware import VALID_MIDDLEWARE
 from hermes_cli.plugin_capabilities import plugin_capability_granted
+from hermes_cli.plugin_identity import manifest_identity
 from hermes_cli.relay_plugin_cutover import RELAY_PLUGINS_CONFIG_ENV, legacy_relay_plugin_keys
 # Sibling modules' names are re-exported here (origin) so plugins and tests keep one import path.
 from hermes_cli.plugins_manifest import (
@@ -619,6 +620,17 @@ class PluginManager(PluginLoaderMixin, PluginDispatchMixin, PluginLedgerMixin):
                            "remove it and configure a standard user or system Relay plugins.toml, or use %s "
                            "for an explicit user-file override",
                            ", ".join(stale_relay_keys), RELAY_PLUGINS_CONFIG_ENV)
+        # An enabled name that resolves to no manifest is dropped by gating without a word; the usual cause is a
+        # plugin tree that lost its working copy (only ``.git/`` left) while ``plugins.enabled`` kept the entry,
+        # which then surfaces far away as "File not found" from every tool the plugin used to provide.
+        if enabled:
+            resolved_names = {n for m in manifests for n in manifest_identity(m)}
+            user_plugins_dir = Path(self.home_path) / "plugins"
+            for unresolved in sorted(enabled - resolved_names):
+                logger.warning(
+                    "Plugin '%s' is enabled in plugins.enabled but no manifest was found at %s; reinstall it "
+                    "from its catalog pin (`hermes plugins install %s`) or remove it from plugins.enabled",
+                    unresolved, user_plugins_dir / unresolved, unresolved)
         # Later sources win on key collision (project > user > bundled) except a flat impostor claiming a
         # bundled key from another directory (resolve_manifest_winners); gate the winners, then
         # load survivors in requires_plugins order (see resolve_plugin_load_order).
