@@ -15,10 +15,30 @@ import sys
 import threading
 from typing import Any, Optional
 
-from hermes_bootstrap import _happy_eyeballs_create_connection
 from utils import base_url_hostname, normalize_proxy_url
 from agent.proxy_bypass import first_proxy_env_value, should_bypass_proxy
 from agent.thread_scoped_output import _ThreadRoutingStream
+
+
+_RACER: Any = None
+
+
+def _happy_eyeballs_create_connection(address: tuple[str, int], timeout: Optional[float],
+                                      source_address: Optional[tuple[str, int]] = None, socket_options=()):
+    """The RFC 8305 racer, resolved on the first connect.
+
+    The racer lives in ``hermes_bootstrap`` because that module must stay stdlib-only, but
+    importing it here ran the whole process boot (dependency activation, recovery) as a side
+    effect of importing ``agent.conversation_loop``. A library import must not boot: in a real
+    Hermes process the entry point imported the bootstrap already, so the first call below is a
+    ``sys.modules`` lookup.
+    """
+    global _RACER
+    if _RACER is None:
+        from hermes_bootstrap import _happy_eyeballs_create_connection as racer
+
+        _RACER = racer
+    return _RACER(address, timeout, source_address=source_address, socket_options=socket_options)
 
 
 _OPENAI_CLS_CACHE = None

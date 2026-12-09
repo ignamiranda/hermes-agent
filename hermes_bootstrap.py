@@ -610,6 +610,22 @@ def _pin_launcher_home() -> None:
 
 _pin_launcher_home()
 
+
+def _pytest_runs_this_checkout() -> bool:
+    """A pytest process never selects dependencies for the checkout its tests import.
+
+    Every other boot step here already stands down when pytest owns this checkout
+    (``recover_if_needed``). Activation did not: it probed ``<home>/manifest.json`` beside
+    the tree and rewired ``sys.path`` from the *real* home the checkout is installed in — a
+    read no test can redirect through ``HERMES_HOME``, because it is derived from this file's
+    location, and importing ``run_agent`` (or any module that reaches
+    ``agent.conversation_loop``) is enough to trigger it. The suite's interpreter already holds
+    the environment the runner built; a test that needs a child to select dependencies for a
+    copied install clears ``PYTEST_CURRENT_TEST`` for it, as the e2e helpers do.
+    """
+    return "PYTEST_CURRENT_TEST" in os.environ
+
+
 _legacy_post_swap = _legacy_post_swap_invocation(sys.argv[1:])
 if _legacy_post_swap is not None:
     # This continuation exists precisely because the replacement tree may not
@@ -664,7 +680,8 @@ if not _pm_repair:
               file=sys.stderr)
     try:
         recover_if_needed(_root)
-        activate_dependencies(_root)
+        if not _pytest_runs_this_checkout():
+            activate_dependencies(_root)
     except (RuntimeError, OSError) as exc:
         if isinstance(exc, PermissionError) and (message := install_state_permission_message(_root, exc)):
             print(f"hermes: {message}", file=sys.stderr)
