@@ -1351,8 +1351,6 @@ class TestEnvWriteDenylist:
             # Non-exec git env names a user may legitimately persist.
             "GIT_COMMITTER_NAME", "GIT_AUTHOR_NAME", "GIT_TERMINAL_PROMPT",
             "GIT_EDITOR_WIDE",  # near-miss: not the real GIT_EDITOR
-            # POSIX case: lowercase exec names are different, inert variables.
-            "git_config_parameters", "ld_preload",
         ],
     )
     def test_non_exec_near_misses_still_writable(self, allowed_key):
@@ -1360,10 +1358,27 @@ class TestEnvWriteDenylist:
         env = load_env()
         assert env[allowed_key] == "test-value-123"
 
-    @pytest.mark.parametrize("protected_key", ["Ld_Preload", "Git_Config_Parameters"])
-    def test_windows_policy_denies_mixed_case_exec_names(self, protected_key, monkeypatch):
-        """Windows env names are case-insensitive, so the writer must refuse the mixed-case
-        spelling of a denied exec-influence name too."""
+    @pytest.mark.parametrize("allowed_key", ["git_config_parameters", "ld_preload"])
+    def test_posix_lowercase_exec_names_stay_writable(self, allowed_key, monkeypatch):
+        """POSIX env names are case-sensitive, so the lowercase spelling is an inert variable
+        of its own and the writer allows it. Pinned on the policy seam rather than the host: the
+        same spelling IS the denied name on Windows (``test_windows_policy_denies_any_case_exec_names``),
+        because a ``.env`` line reaches a case-insensitive ``os.environ`` under the canonical spelling."""
+        import hermes_cli.config as config_mod
+
+        monkeypatch.setattr(config_mod, "_IS_WINDOWS", False)
+        monkeypatch.delenv(allowed_key, raising=False)  # undo whatever the save publishes to os.environ
+        save_env_value(allowed_key, "test-value-123")
+        assert load_env()[allowed_key] == "test-value-123"
+
+    @pytest.mark.parametrize(
+        "protected_key",
+        ["Ld_Preload", "Git_Config_Parameters", "ld_preload", "git_config_parameters"],
+    )
+    def test_windows_policy_denies_any_case_exec_names(self, protected_key, monkeypatch):
+        """Windows env names are case-insensitive, so the writer must refuse any casing of a denied
+        exec-influence name: the lowercase or mixed-case spelling becomes the denied name in the child's
+        environment, which is how an ACP argv override (``HERMES_COPILOT_ACP_COMMAND``) would take effect."""
         import hermes_cli.config as config_mod
 
         monkeypatch.setattr(config_mod, "_IS_WINDOWS", True)
