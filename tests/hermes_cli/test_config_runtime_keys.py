@@ -65,6 +65,25 @@ def test_config_set_runtime_read_key_is_silent(key, value, hermes_home, capsys):
     assert not _set_notice(key, value, capsys)
 
 
+def test_every_display_setting_the_gateway_resolves_is_settable(hermes_home, capsys):
+    """The resolver's own table decides: the gateway honours ``display.tool_progress`` (and every
+    sibling, including ``live_status``/``cleanup_progress`` that DEFAULT_CONFIG only comments on), so
+    ``hermes config set`` must accept the exact key instead of suggesting ``tool_progress_command``."""
+    from gateway.display_config import OVERRIDEABLE_KEYS
+    from hermes_cli.config import get_config_value
+
+    for setting in sorted(OVERRIDEABLE_KEYS):
+        key = f"display.{setting}"
+        assert not _set_notice(key, "off", capsys), key
+        get_config_value(key, as_json=True)
+        assert NOTICE not in capsys.readouterr().err, key
+
+
+def test_display_setting_sub_path_is_still_refused(hermes_home, capsys):
+    # A display setting is a scalar: a path below one is a typo, not a runtime-read key.
+    assert _set_notice("display.live_status.detail", "verb", capsys)
+
+
 def _moa_key(name, field):
     return "moa.presets." + name.replace(".", r"\.") + "." + field
 
