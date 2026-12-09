@@ -53,7 +53,7 @@ async function ping(port: number, token: string): Promise<unknown> {
       socket.once('open', (): void => {
         socket.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: {} }))
       })
-      socket.on('message', (data: WebSocket.RawData): void => {
+      socket.on('message', (data: Buffer | string): void => {
         const response: { id?: number; result?: unknown; error?: unknown } = JSON.parse(data.toString())
 
         if (response.id === 1) {
