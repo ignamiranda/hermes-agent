@@ -2,11 +2,15 @@
 
 ``_validate_config_key`` asks here only AFTER the schema walk refused a key, so nothing here can
 override a schema verdict; it only vouches for an exact path (and what is below it) a reader uses.
-Four owners supply them:
+Five owners supply them:
 
 * Core selection keys (``browser.cloud_provider``, ``<category>.use_gateway``, ``stt.provider``):
   :func:`tools.tool_backend_helpers.selection_config_keys`, built from ``read_selection``'s tables.
 * Core-owned unseeded keys outside that table, each listed with its reader (:data:`CORE_RUNTIME_KEYS`).
+* Display settings the gateway's per-platform resolver honours (``display.tool_progress``,
+  ``display.live_status``, ...): taken from ``gateway/display_config.py``'s own
+  ``OVERRIDEABLE_KEYS`` table, so a display key the gateway grows is settable the same day instead
+  of a second list here drifting behind it (:func:`display_read_keys`).
 * MoA preset fields under any preset name (:func:`hermes_cli.moa_config.is_preset_field_path`). Only a
   preset's own fields and its aggregator slot fields qualify, not arbitrary descendants of ``moa.presets``.
 * ACTIVE plugins: a ``config_keys`` list in ``plugin.yaml`` (or ``extensions.com.nousresearch.hermes``
@@ -91,6 +95,24 @@ def _active_manifests() -> Iterator:
         yield memory
 
 
+def display_read_keys() -> frozenset[str]:
+    """``display.<key>`` for every display setting the gateway resolver honours.
+
+    ``gateway/display_config.py``'s ``_GLOBAL_DEFAULTS`` IS the resolver's table (``OVERRIDEABLE_KEYS``
+    is that key set); importing it keeps one owner instead of a second list here. Half those keys are
+    deliberately absent from DEFAULT_CONFIG (the CLI template only carries a commented example), so
+    without this the CLI refused ``hermes config set display.tool_progress off`` while the gateway read
+    exactly that key. The import is guarded like ``config._redirect_platform_display_key``: the CLI
+    must work where the gateway package is unavailable, and then it simply loses these keys.
+    """
+    try:
+        from gateway.display_config import OVERRIDEABLE_KEYS
+    except ImportError:
+        logger.debug("config_runtime_keys: gateway.display_config unavailable", exc_info=True)
+        return frozenset()
+    return frozenset(f"display.{key}" for key in OVERRIDEABLE_KEYS)
+
+
 def plugin_declared_config_keys() -> frozenset[str]:
     """``config_keys`` declared by active plugins, minus paths DEFAULT_CONFIG already defines."""
     keys = set()
@@ -116,5 +138,7 @@ def is_runtime_read_key(parts: list[str]) -> bool:
         return True
     dotted = ".".join(parts)
     if dotted in selection_config_keys() or _covered(dotted, CORE_RUNTIME_KEYS):
+        return True
+    if dotted in display_read_keys():  # exact: a display setting is a scalar, its sub-paths are typos
         return True
     return _covered(dotted, plugin_declared_config_keys())
