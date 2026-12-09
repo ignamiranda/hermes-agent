@@ -4,10 +4,11 @@ The controller is side-effect free: it tracks per-turn tool-call observations
 and returns decisions. Runtime code decides whether a decision becomes warning
 guidance, a synthetic tool result, or a controlled turn halt.
 
-A repeated IDENTICAL call never ends the turn on any surface: past the threshold the
-decision is a ``steer`` that tells the model, inside the tool result, how many times it
-made the call and that it must change approach or answer. The iteration budget is the
-backstop for a model that ignores it (#96247).
+A repeated IDENTICAL call is steered before it ends a turn: past the threshold the decision is a
+``steer`` that tells the model, inside the tool result, how many times it made the call and that it
+must change approach or answer. Under a hard stop (unattended platforms by default) the same streak,
+a repeating call cycle and a re-issued guardrail refusal escalate to a ``halt``; on attended
+surfaces the iteration budget remains the backstop for a model that ignores the steer (#96247).
 """
 
 from __future__ import annotations
@@ -44,7 +45,8 @@ STALL_GUARD_IDENTICAL_CALL_THRESHOLD = 3
 # 2–4 call batch each iteration ran to the budget unflagged (port of can1357/oh-my-pi#10521,
 # which widened their loop guard from single-call turns to whole tool-call batches).
 # Longest cycle period detected; laps reuse the streak thresholds (notice at
-# STALL_GUARD_IDENTICAL_CALL_THRESHOLD laps, halt at no_progress_block_after laps).
+# STALL_GUARD_IDENTICAL_CALL_THRESHOLD laps, steer at no_progress_block_after laps, halt at
+# identical_call_halt_after laps when hard stops are on).
 _STALL_GUARD_MAX_CYCLE_PERIOD = 4
 # History window: enough for block_after laps of the longest cycle plus slack.
 _STALL_GUARD_CYCLE_HISTORY = 64
@@ -84,6 +86,7 @@ _THRESHOLD_SOURCES: dict[str, tuple[str, str]] = {
     "exact_failure_block_after": ("hard_stop_after", "exact_failure"),
     "same_tool_failure_halt_after": ("hard_stop_after", "same_tool_failure"),
     "no_progress_block_after": ("hard_stop_after", "idempotent_no_progress"),
+    "identical_call_halt_after": ("hard_stop_after", "identical_call"),
 }
 
 # Per-turn caps on runaway-prone tools (counters reset in reset_for_turn).
@@ -98,6 +101,17 @@ _ATTENDED_PLATFORMS = frozenset({"cli", "tui", "desktop", "acp", "subagent", "ap
 def is_stall_guard_repeatable(tool_name: str) -> bool:
     """Whether a tool is exempt from the identical-call loop notice."""
     return tool_name in STALL_GUARD_REPEATABLE_TOOLS or tool_name.endswith(_STALL_GUARD_REPEATABLE_SUFFIXES)
+
+
+def _is_harness_refusal(result: str | None) -> bool:
+    """A refusal a TOOL issued for a redundant call (read dedup block, repeated-search block).
+
+    Tool-loop steers carry the same ``guardrail_refusal`` marker plus their own ``guardrail``
+    verdict; they already have an escalation ladder (streak/cycle steer), so counting them here
+    would halt a turn that ladder is handling.
+    """
+    data = safe_json_loads(result or "")
+    return isinstance(data, dict) and data.get(GUARDRAIL_REFUSAL_KEY) is True and "guardrail" not in data
 
 
 def _is_non_interactive_platform(platform: str | None) -> bool:
@@ -127,8 +141,10 @@ class LoopCapConfig:
 class ToolCallGuardrailConfig:
     """Thresholds for per-turn tool-call loop detection. Warnings never prevent execution; the
     identical-call steer (``*_block_after`` / ``no_progress_block_after``) fires on every platform;
-    ``hard_stop_enabled`` governs only the ``same_tool_failure`` turn halt (opt-in on interactive
-    platforms, default on for unattended gateway/cron platforms)."""
+    ``hard_stop_enabled`` (opt-in on interactive platforms, default on for unattended gateway/cron
+    platforms) additionally arms three turn halts: ``same_tool_failure_halt_after`` distinct failing
+    calls, ``identical_call_halt_after`` consecutive identical calls (or cycle laps), and
+    ``no_progress_block_after`` re-issued refusals."""
 
     warnings_enabled: bool = True
     hard_stop_enabled: bool = False
@@ -139,6 +155,7 @@ class ToolCallGuardrailConfig:
     same_tool_failure_halt_after: int = 8
     no_progress_warn_after: int = 2
     no_progress_block_after: int = 5
+    identical_call_halt_after: int = 15
     idempotent_tools: frozenset[str] = field(default_factory=lambda: IDEMPOTENT_TOOL_NAMES)
     loop_caps: LoopCapConfig = field(default_factory=LoopCapConfig)
 
@@ -166,8 +183,9 @@ class ToolCallGuardrailConfig:
 @dataclass(frozen=True)
 class IdenticalCallObservation:
     """``notice`` is appended after the result, ``stub`` replaces a byte-identical duplicate result;
-    ``kind`` names the detector behind the notice (``identical_call_streak`` / ``identical_cycle``);
-    ``steer`` is set once the streak or cycle reaches the steer threshold."""
+    ``kind`` names the detector behind the notice (``identical_call_streak`` / ``identical_cycle`` /
+    ``guardrail_refusal_streak``); ``steer`` is set once the streak or cycle reaches the steer
+    threshold — or, under a hard stop, the halt threshold."""
 
     notice: str | None = None
     stub: str | None = None
@@ -282,6 +300,21 @@ _DECISION_MESSAGES: dict[str, str] = {
         "Stopped {tool_name}: it failed {count} times this turn. "
         "Stop retrying the same failing tool path and choose a different approach."
     ),
+    "identical_call_halt": (
+        "Stopped {tool_name}: this is the {ordinal} consecutive identical call with identical "
+        "arguments, and it returned the same result every time. Repeating it cannot change that. "
+        "Answer the user with what you already have, or say what blocked you."
+    ),
+    "identical_cycle_halt": (
+        "Stopped {tool_name}: the same cycle of {period} tool calls with identical arguments and "
+        "identical results has now run {count} times. Repeating the batch cannot change its "
+        "outcome. Answer the user with what you already have, or say what blocked you."
+    ),
+    "guardrail_refusal_halt": (
+        "Stopped {tool_name}: this call was refused as redundant {count} times in a row with the "
+        "same arguments. Whatever it would return is already in an earlier tool result in this "
+        "conversation — work from that, or change the call."
+    ),
     "repeated_exact_failure_warning": (
         "{tool_name} has failed {count} times with identical arguments. This looks like a loop; "
         "inspect the error and change strategy instead of retrying it unchanged."
@@ -367,6 +400,12 @@ class ToolCallGuardrailController:
         self._identical_streak_result_hash: str = ""
         self._identical_streak_count: int = 0
         self._identical_streak_first_call_id: str = ""
+        # Refusal streak: CONSECUTIVE harness refusals (read-dedup / repeated-search block) of the
+        # same (tool, args). A refusal is not a failure, and its text counts its own attempts, so
+        # neither the failure streaks nor the identical-RESULT streak above ever sees one: a model
+        # re-issued one refused read 17 times with nothing but the refusal text in between.
+        self._refusal_streak_sig: ToolCallSignature | None = None
+        self._refusal_streak_count: int = 0
         # Batch-cycle loop breaker (port of can1357/oh-my-pi#10521): sequence of
         # (signature, result_hash, repeatable) for every observed call this turn, so a repeating
         # multi-call cycle (A,B,A,B,...) is caught even though it resets the consecutive streak above.
@@ -552,6 +591,8 @@ class ToolCallGuardrailController:
             self._identical_streak_first_call_id = tool_call_id or ""
         count = self._identical_streak_count
 
+        refusal_halt = self._observe_refusal(tool_name, result if is_plain_str else None, signature)
+
         notice = kind = None
         steer = None
         if not is_stall_guard_repeatable(tool_name) and count >= STALL_GUARD_IDENTICAL_CALL_THRESHOLD:
@@ -560,7 +601,11 @@ class ToolCallGuardrailController:
             # tool-agnostic (a model replaying a successful `terminal` call), so it steers at the same
             # threshold. It stays observational (never refuses the call: an unchanged poll may be
             # legitimate waiting); every further repeat carries the steer with its rising count.
-            if count >= self.config.no_progress_block_after:
+            # Under a hard stop it escalates to a halt at identical_call_halt_after: past that many
+            # byte-identical repeats the harness stops paying for the model's next look.
+            if self.config.hard_stop_enabled and count >= self.config.identical_call_halt_after:
+                steer = self._decide("halt", "identical_call_halt", tool_name, count, signature, ordinal=_ordinal(count))
+            elif count >= self.config.no_progress_block_after:
                 steer = self._steer("identical_call_streak_steer", tool_name, count, signature, ordinal=_ordinal(count))
 
         # Batch-cycle detection (oh-my-pi#10521): a repeating multi-call cycle resets the
@@ -574,8 +619,15 @@ class ToolCallGuardrailController:
             if cycle is not None:
                 period, laps = cycle
                 notice, kind = _IDENTICAL_CYCLE_NOTICE.format(count=laps, period=period, tool_name=tool_name), "identical_cycle"
-                if laps >= self.config.no_progress_block_after:
+                if self.config.hard_stop_enabled and laps >= self.config.identical_call_halt_after:
+                    steer = self._decide("halt", "identical_cycle_halt", tool_name, laps, signature, period=period)
+                elif laps >= self.config.no_progress_block_after:
                     steer = self._steer("identical_cycle_steer", tool_name, laps, signature, period=period)
+
+        # A refusal the harness already issued outranks the streak notice: the call never ran, so
+        # the only thing left to decide is whether to keep paying for the re-issue.
+        if refusal_halt is not None:
+            steer, kind = refusal_halt, "guardrail_refusal_streak"
 
         # Successful replay (streak kept by after_call, which runs first): the fresh result IS the
         # duplicated effect, not progress. The refusing steer itself lives in before_call.
@@ -590,6 +642,23 @@ class ToolCallGuardrailController:
         if steer is not None:
             notice = toolguard_note(steer)  # the steer supersedes the advisory notice it escalates
         return IdenticalCallObservation(notice=notice, stub=stub, kind=kind, steer=steer)
+
+    def _observe_refusal(
+        self, tool_name: str, result: str | None, signature: ToolCallSignature,
+    ) -> ToolGuardrailDecision | None:
+        """Count CONSECUTIVE harness refusals of one (tool, args); halt at
+        ``no_progress_block_after`` under a hard stop. The refusal already stopped the call, so
+        ending the turn costs the model nothing it could have had — a refusal re-issued forever
+        only burns iterations.
+        """
+        if not _is_harness_refusal(result):
+            self._refusal_streak_sig, self._refusal_streak_count = None, 0
+            return None
+        self._refusal_streak_count = self._refusal_streak_count + 1 if signature == self._refusal_streak_sig else 1
+        self._refusal_streak_sig = signature
+        if self.config.hard_stop_enabled and self._refusal_streak_count >= self.config.no_progress_block_after:
+            return self._decide("halt", "guardrail_refusal_halt", tool_name, self._refusal_streak_count, signature)
+        return None
 
     def _detect_identical_cycle(self) -> tuple[int, int] | None:
         """Detect a repeating identical-call cycle ending at the latest observed call.

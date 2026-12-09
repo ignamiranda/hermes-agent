@@ -2335,14 +2335,14 @@ The gate is independent of `tool_use_enforcement` — either can be on without t
 
 Hermes detects when the agent is stuck in an unproductive tool-calling loop — the same tool call failing repeatedly, the same tool failing over and over, or an idempotent call returning the same result with no progress. It first injects a **warning** into the tool result so the model self-corrects.
 
-A repeated **identical** call (same tool, same arguments) past its `hard_stop_after` threshold is **steered**, never stopped, on every surface (CLI, TUI, Desktop, ACP, gateway, cron, subagents): the call is not run again and its tool result tells the model how many times it made that exact call with the same result and that it must change approach or answer. The turn keeps going, so the model can recover on its own; the iteration budget (`agent.max_turns`) is the backstop for a model that ignores the steer. Hard stops (`hard_stop_enabled`) now govern only the `same_tool_failure` halt (the same tool failing with *different* arguments): interactive CLI, TUI, Desktop, and ACP sessions keep it off because a person can intervene; unattended gateway and cron sessions enable it by default.
+A repeated **identical** call (same tool, same arguments) past its `hard_stop_after` threshold is **steered** on every surface (CLI, TUI, Desktop, ACP, gateway, cron, subagents): the call is not run again and its tool result tells the model how many times it made that exact call with the same result and that it must change approach or answer. The turn keeps going, so the model can recover on its own; the iteration budget (`agent.max_turns`) is the backstop for a model that ignores the steer. Hard stops (`hard_stop_enabled`) escalate three loops from a steer to a turn halt: `same_tool_failure` (the same tool failing with *different* arguments), the identical-call or identical-cycle streak at `hard_stop_after.identical_call` (default 15), and a guardrail refusal — a repeated read/search the tools already declined as redundant — re-issued `hard_stop_after.idempotent_no_progress` times (default 5). A refusal means the harness already decided not to run that call, so halting on it costs the model nothing it could have had. Interactive CLI, TUI, Desktop, and ACP sessions keep hard stops off because a person can intervene; unattended gateway and cron sessions enable them by default.
 
 The platform-aware default can be disabled for an unattended deployment, or hard stops can be explicitly enabled on every platform:
 
 ```yaml
 tool_loop_guardrails:
   warnings_enabled: true       # inject warnings into tool results (default: true)
-  hard_stop_enabled: false     # halt the turn at hard_stop_after.same_tool_failure (default: false)
+  hard_stop_enabled: false     # halt the turn on the loops below (default: false)
   non_interactive_hard_stop_enabled: true  # default same_tool_failure halt for gateway/cron
   warn_after:
     exact_failure: 2           # identical failing call repeated N times
@@ -2351,7 +2351,8 @@ tool_loop_guardrails:
   hard_stop_after:
     exact_failure: 5           # identical failing call: steer (not run again), every platform
     same_tool_failure: 8       # same tool failing with N distinct args: halt the turn when hard stops are on
-    idempotent_no_progress: 5  # identical call, same result: steer, every platform
+    idempotent_no_progress: 5  # identical call, same result: steer, every platform; refusal re-issued N times: halt
+    identical_call: 15         # N consecutive identical calls (or cycle laps): halt the turn when hard stops are on
   loop_caps:
     max_web_searches: 50       # max web_search calls per turn (0 = unlimited)
     max_subagents: 50          # max subagents spawned per turn (0 = unlimited)
@@ -2379,7 +2380,7 @@ This mirrors Claude Code's per-session WebSearch and subagent caps (v2.1.212), w
 
 ### Runtime anti-stall guards
 
-Complementing the failure-based guardrails above, `agent.stall_guards` (default `true`) enables two conservative runtime guards against wasted turns. First, an **identical-call loop breaker**: when the same tool is called 3+ consecutive times with identical arguments *and* returns an identical result, a short one-line notice is appended to that tool result telling the model not to repeat the call — it never blocks the call, and legitimately-repeatable pollers (`process_manage`, `*_get_result`, `*_poll`) are exempt. Once the streak reaches `hard_stop_after.idempotent_no_progress` consecutive identical calls — for **any** tool, not just the read-only ones the `idempotent_no_progress` guardrail tracks — the notice becomes a steer (`identical_call_streak_steer`, `identical_cycle_steer` for a repeating batch) telling the model it has made that exact call N times with the same result and must change approach or answer; the turn continues on every surface. Second, a **continue-intent recovery**: when the model ends a turn with no tool calls but its short reply trails off announcing an action ("Let me now update the file…"), Hermes re-prompts it to act via the same bounded continuation mechanism used for intent-ack recovery (max 2 re-prompts per turn). Both are cache-safe (notices are added at result construction, never retroactively) and can be disabled together:
+Complementing the failure-based guardrails above, `agent.stall_guards` (default `true`) enables two conservative runtime guards against wasted turns. First, an **identical-call loop breaker**: when the same tool is called 3+ consecutive times with identical arguments *and* returns an identical result, a short one-line notice is appended to that tool result telling the model not to repeat the call — it never blocks the call, and legitimately-repeatable pollers (`process_manage`, `*_get_result`, `*_poll`) are exempt. Once the streak reaches `hard_stop_after.idempotent_no_progress` consecutive identical calls — for **any** tool, not just the read-only ones the `idempotent_no_progress` guardrail tracks — the notice becomes a steer (`identical_call_streak_steer`, `identical_cycle_steer` for a repeating batch) telling the model it has made that exact call N times with the same result and must change approach or answer; the turn continues on every surface. Under a hard stop the same streak escalates once more — at `hard_stop_after.identical_call` (default 15) consecutive identical calls, or that many cycle laps, the turn is halted instead (`identical_call_halt`, `identical_cycle_halt`) — and a re-issued harness refusal, such as the same read blocked as redundant five times in a row, halts with `guardrail_refusal_halt` at `hard_stop_after.idempotent_no_progress`. Second, a **continue-intent recovery**: when the model ends a turn with no tool calls but its short reply trails off announcing an action ("Let me now update the file…"), Hermes re-prompts it to act via the same bounded continuation mechanism used for intent-ack recovery (max 2 re-prompts per turn). Both are cache-safe (notices are added at result construction, never retroactively) and can be disabled together:
 
 ```yaml
 agent:

@@ -318,6 +318,10 @@ _GUARD_DETECTORS = {
     **dict.fromkeys(("same_tool_failure_halt", "same_tool_failure_warning"), "same_tool_failure"),
     "identical_call_streak_steer": "identical_call_streak", "identical_call_streak": "identical_call_streak",
     "identical_cycle_steer": "identical_cycle", "identical_cycle": "identical_cycle",
+    # The hard-stop escalations of the two streaks above, plus the re-issued-refusal halt, land on
+    # the same detectors: the signal is "this one loop finally stopped the turn", not a new loop.
+    "identical_call_halt": "identical_call_streak", "identical_cycle_halt": "identical_cycle",
+    "guardrail_refusal_halt": "identical_call_streak",
     "loop_web_search_cap": "web_search_cap", "loop_subagent_cap": "subagent_cap",
 }
 

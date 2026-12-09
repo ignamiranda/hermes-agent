@@ -630,3 +630,115 @@ def test_identical_failures_never_count_toward_the_same_tool_failure_halt(exact_
 
     assert out["final_response"] == "MODEL-ANSWERED", out.get("guardrail")
     assert dispatched == len(calls) - (1 if exact_failure == 5 else 2)
+
+
+# ── hard-stop escalations: identical loops and re-issued refusals ───────────
+
+
+def _run_one_call_per_turn(agent: AIAgent, tool: str, args: dict, results: list, *, answer: str = "MODEL-ANSWERED"):
+    """Script one identical tool call per model response, feeding ``results`` in order."""
+    agent.client.chat.completions.create.side_effect = [
+        _mock_response(
+            content="", finish_reason="tool_calls",
+            tool_calls=[_mock_tool_call(tool, json.dumps(args), f"c{i}")],
+        )
+        for i in range(len(results))
+    ] + [_mock_response(content=answer, finish_reason="stop")]
+    with (
+        patch("tools.calls.handle_function_call", side_effect=list(results)) as dispatch,
+        patch.object(agent, "_persist_session"),
+        patch.object(agent, "_save_trajectory"),
+        patch.object(agent, "_cleanup_task_resources"),
+    ):
+        out = agent.run_conversation("keep calling it")
+    return out, dispatch
+
+
+def _blocked_read_refusal(n: int) -> str:
+    """The shape ``tools.file_tools._dedup_stub_or_block`` emits: the attempt count rises in the text,
+    so two refusals are never byte-identical."""
+    return json.dumps({
+        "error": (
+            f"BLOCKED: You have called read_file on this exact region {n} times and the file has "
+            "NOT changed. STOP calling read_file for this path."
+        ),
+        "path": "/tmp/notes.md",
+        "already_read": n,
+        "guardrail_refusal": True,
+    })
+
+
+def test_reissued_guardrail_refusal_halts_an_unattended_turn_at_the_no_progress_threshold():
+    """A refusal the harness already issued can be re-issued forever: nothing failed, so the failure
+    streaks ignore it, and its text counts its own attempts, so the identical-RESULT streak never
+    forms either. Under a hard stop the 5th re-issue ends the turn."""
+    agent = _make_agent("read_file", platform="telegram", max_iterations=20)
+
+    out, dispatch = _run_one_call_per_turn(
+        agent, "read_file", {"path": "/tmp/notes.md"}, [_blocked_read_refusal(n) for n in range(3, 11)],
+    )
+
+    assert out["turn_exit_reason"] == "guardrail_halt", out.get("guardrail")
+    assert out["guardrail"]["code"] == "guardrail_refusal_halt"
+    assert out["guardrail"]["count"] == 5
+    assert dispatch.call_count == 5
+
+
+def test_identical_terminal_loop_halts_at_the_identical_call_threshold():
+    """The 39-call `terminal find` replay: steered from the 5th identical repeat, halted at the 15th."""
+    agent = _make_agent("terminal", platform="telegram", max_iterations=40)
+    same = json.dumps({"output": "", "exit_code": 0})
+
+    out, dispatch = _run_one_call_per_turn(
+        agent, "terminal", {"command": "find . -maxdepth 3 -iname '*dut*'"}, [same] * 20,
+    )
+
+    assert out["turn_exit_reason"] == "guardrail_halt", out.get("guardrail")
+    assert out["guardrail"]["code"] == "identical_call_halt"
+    assert out["guardrail"]["count"] == 15
+    assert dispatch.call_count == 15
+    tool_contents = [str(m["content"]) for m in out["messages"] if m.get("role") == "tool"]
+    assert "identical_call_streak_steer" in tool_contents[4]  # steered long before it halted
+    assert "identical_call_halt" in tool_contents[14]
+
+
+def test_identical_calls_with_a_changing_result_never_halt():
+    """A poll whose output moves is observation, not a replay."""
+    agent = _make_agent("terminal", platform="telegram", max_iterations=40)
+
+    out, dispatch = _run_one_call_per_turn(
+        agent, "terminal", {"command": "tail -5 build.log"},
+        [json.dumps({"output": f"line {i}", "exit_code": 0}) for i in range(20)],
+    )
+
+    assert out["final_response"] == "MODEL-ANSWERED", out.get("guardrail")
+    assert dispatch.call_count == 20
+    assert "guardrail" not in out
+
+
+def test_poller_loop_never_halts_a_gateway_turn():
+    """``process_manage`` is a legitimately repeatable poller: an unchanged poll is progress."""
+    agent = _make_agent("process_manage", platform="telegram", max_iterations=40)
+
+    out, dispatch = _run_one_call_per_turn(
+        agent, "process_manage", {"action": "poll", "session_id": "p1"},
+        [json.dumps({"status": "running", "output": ""})] * 20,
+    )
+
+    assert out["final_response"] == "MODEL-ANSWERED", out.get("guardrail")
+    assert dispatch.call_count == 20
+    assert "guardrail" not in out
+
+
+def test_interactive_platform_never_halts_the_identical_streak():
+    """Attended surfaces keep the steer-only default: a person can intervene."""
+    agent = _make_agent("terminal", platform="cli", max_iterations=40)
+    same = json.dumps({"output": "", "exit_code": 0})
+
+    out, dispatch = _run_one_call_per_turn(
+        agent, "terminal", {"command": "ls -la"}, [same] * 16,
+    )
+
+    assert out["final_response"] == "MODEL-ANSWERED", out.get("guardrail")
+    assert dispatch.call_count == 16
+    assert "guardrail" not in out
