@@ -421,9 +421,15 @@ def _live_system_guard(request, monkeypatch):
         # A gateway launched INSIDE a container (`docker exec … hermes gateway start`) cannot
         # reach the host's systemd unit or webhook port; tests/docker/ exists to exercise it.
         in_container = _first_token_basename(cmd_str) in _CONTAINER_RUNTIMES
+        # "gateway" is a necessary token for any verdict the matcher can return (gateway/run.py,
+        # -m gateway.run, desktop-gateway.py, hermes-gateway — and its launcher-name branch,
+        # which still requires "gateway" in the filtered argv; an inline source is peeled into
+        # substrings of the same line). Asking anyway runs that launcher-name lookup — a
+        # filesystem probe of the install manifest — for EVERY subprocess a test spawns.
         if (
             not lookalike_ok
             and not in_container
+            and "gateway" in low
             and gateway_spawn_intent_subcommand(cmd_str) in ("run", "start", "restart")
             and not _sandboxed_gateway_child(cmd_str, (kwargs or {}).get("env"))
         ):

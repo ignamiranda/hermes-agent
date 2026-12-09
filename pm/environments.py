@@ -192,8 +192,19 @@ def _payload_manifest(root: Path) -> tuple[dict, Path] | None:
     Every install asks, so a ``manifest.json`` that some other tool left beside a
     checkout, or one with a mistyped field, must read as "not a payload", never as an
     error. Readers then take each field with ``.get`` and treat an absent one as unset.
+
+    A git checkout is never a sealed payload's tree — every assembler strips the VCS
+    directory (``scripts/build/agent.py``: ``ignore_patterns("__pycache__", ".git")``), and
+    ``hermes_cli.steward.sealed_steward`` reads ``.git`` (a directory, or a worktree
+    gitfile) as the checkout marker — so the sibling manifest is not consulted for one.
+    That spare read is not free: a default install checks the repo out at
+    ``$HERMES_HOME/hermes-agent``, so ``root.parent`` is the real home, a path derived
+    from this file's location that ``HERMES_HOME`` cannot redirect.
     """
-    for path in (root.parent / "manifest.json", root / "manifest.json"):
+    candidates = [root / "manifest.json"]
+    if not (root / ".git").exists():
+        candidates.insert(0, root.parent / "manifest.json")
+    for path in candidates:
         try:
             manifest = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):

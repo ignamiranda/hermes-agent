@@ -38,7 +38,10 @@ import hermes_bootstrap
 """
     result = subprocess.run(
         [sys.executable, "-S", "-c", code, str(target), phase],
-        env={**os.environ, "PYTHONPATH": str(root)},
+        # hermes_bootstrap stands down from activate_dependencies while PYTEST_CURRENT_TEST is
+        # set; the [activation] case asserts what that function does, so the child drops it.
+        env={**{key: value for key, value in os.environ.items() if key != "PYTEST_CURRENT_TEST"},
+             "PYTHONPATH": str(root)},
         capture_output=True, text=True, timeout=30,
         check=False,
     )
