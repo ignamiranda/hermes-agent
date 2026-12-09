@@ -612,7 +612,7 @@ _pin_launcher_home()
 
 
 def _pytest_runs_this_checkout() -> bool:
-    """A pytest process never selects dependencies for the checkout its tests import.
+    """True when *this* process is pytest, so the suite's checkout is never activated.
 
     Every other boot step here already stands down when pytest owns this checkout
     (``recover_if_needed``). Activation did not: it probed ``<home>/manifest.json`` beside
@@ -620,10 +620,18 @@ def _pytest_runs_this_checkout() -> bool:
     read no test can redirect through ``HERMES_HOME``, because it is derived from this file's
     location, and importing ``run_agent`` (or any module that reaches
     ``agent.conversation_loop``) is enough to trigger it. The suite's interpreter already holds
-    the environment the runner built; a test that needs a child to select dependencies for a
-    copied install clears ``PYTEST_CURRENT_TEST`` for it, as the e2e helpers do.
+    the environment the runner built.
+
+    The question is about the process, not about its environment. ``PYTEST_CURRENT_TEST`` is
+    pytest's marker and every child a test spawns inherits it, so keying on it answered for
+    children that must boot like a real CLI: several tests spawn one precisely to assert what
+    activation does (a broken environment refuses ``chat`` with ``hermes pm repair``), and the
+    stand-down silently skipped it — returncode 0, no clear failure. ``pytest`` in
+    ``sys.modules`` is process-local: a child running ``python -c "import hermes_bootstrap"``
+    never matches, while it is already true for the suite during collection-time imports, where
+    the marker is not yet set and an import of ``run_agent`` also reaches activation.
     """
-    return "PYTEST_CURRENT_TEST" in os.environ
+    return "pytest" in sys.modules
 
 
 _legacy_post_swap = _legacy_post_swap_invocation(sys.argv[1:])

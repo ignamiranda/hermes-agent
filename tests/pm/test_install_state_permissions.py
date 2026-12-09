@@ -38,10 +38,9 @@ import hermes_bootstrap
 """
     result = subprocess.run(
         [sys.executable, "-S", "-c", code, str(target), phase],
-        # hermes_bootstrap stands down from activate_dependencies while PYTEST_CURRENT_TEST is
-        # set; the [activation] case asserts what that function does, so the child drops it.
-        env={**{key: value for key, value in os.environ.items() if key != "PYTEST_CURRENT_TEST"},
-             "PYTHONPATH": str(root)},
+        # The child inherits PYTEST_CURRENT_TEST from this process on purpose: the stand-down
+        # is process-local, so a child that looks like a real CLI must still activate.
+        env={**os.environ, "PYTHONPATH": str(root)},
         capture_output=True, text=True, timeout=30,
         check=False,
     )

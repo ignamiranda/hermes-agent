@@ -115,11 +115,9 @@ def test_broken_environment_keeps_explicit_repair_entry_reachable(tmp_path, monk
     record.parent.mkdir(parents=True)
     record.write_text(json.dumps({"packages": {"venv": {"environment": str(tmp_path / "missing")}}}))
     code = "import sys; sys.argv = ['hermes', *sys.argv[1:]]; import hermes_bootstrap; print('bootstrap-ready')"
-    # The child must boot like a real CLI: hermes_bootstrap stands down from
-    # activate_dependencies while PYTEST_CURRENT_TEST is set, and this test asserts what
-    # activation does to a broken environment, so the marker is dropped from its env.
-    child_env = {key: value for key, value in os.environ.items() if key != "PYTEST_CURRENT_TEST"}
-    result = subprocess.run([sys.executable, "-c", code, *command], env=child_env,
+    # The child inherits PYTEST_CURRENT_TEST from this process on purpose: the stand-down is
+    # process-local, so a child that boots like a real CLI still runs activate_dependencies.
+    result = subprocess.run([sys.executable, "-c", code, *command], env=dict(os.environ),
                             capture_output=True, text=True, timeout=30, check=False)
     assert (result.returncode == 0) is allowed, result.stderr
     if not allowed:
