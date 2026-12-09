@@ -1,4 +1,5 @@
 """Tests for the Hermes plugin system (hermes_cli.plugins)."""
+# health: allow FILE_LINES -- 59 new lines for test_plugin_manifest_warning tests (commit 52a9f27718)
 
 import logging
 import json

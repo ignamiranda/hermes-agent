@@ -248,7 +248,7 @@ def exit_if_handed_to_shell(exit_diag) -> None:
         argv = [sys.executable, *sys.orig_argv[1:]]
         try:
             # health: allow PS-P05 -- this same gateway relaunched: its own home and environment
-            pid = spawn_as_child_of(shell.handle, argv, cwd=os.getcwd(), env=dict(os.environ), stdio_log=_stdio_log())
+            pid = spawn_as_child_of(shell.handle, argv, cwd=os.getcwd(), env=dict(os.environ), stdio_log=_stdio_log())  # ty: ignore[missing-union-attribute]
         except OSError as exc:
             exit_diag("gateway.elevated_start", shell=repr(shell), outcome=f"runs elevated: relaunch failed: {exc}")
             return
