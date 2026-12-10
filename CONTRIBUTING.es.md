@@ -128,7 +128,7 @@ hermes-agent/
 │
 ├── agent/                    # Internos del agente (módulos extraídos)
 │   ├── prompt_builder.py         # Ensamblaje del prompt del sistema (identidad, habilidades, archivos de contexto, memoria)
-│   ├── context_compressor.py     # Auto-resumición al acercarse a los límites de contexto
+│   ├── context_compressor/       # Auto-resumición al acercarse a los límites de contexto (paquete por tema)
 │   ├── auxiliary_client.py       # Resuelve clientes OpenAI auxiliares (resumición, visión)
 │   ├── display.py                # KawaiiSpinner, formateo del progreso de herramientas
 │   ├── model_metadata.py         # Longitudes de contexto del modelo, estimación de tokens

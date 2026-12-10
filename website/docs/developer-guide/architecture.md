@@ -62,7 +62,7 @@ hermes-agent/
 ├── agent/                    # Agent internals
 │   ├── prompt_builder.py     # System prompt assembly
 │   ├── context_engine.py     # ContextEngine ABC (pluggable)
-│   ├── context_compressor.py # Default engine — lossy summarization
+│   ├── context_compressor/   # Default engine — lossy summarization (a topic package)
 │   ├── prompt_caching.py     # Anthropic prompt caching
 │   ├── auxiliary_client.py   # Auxiliary LLM for side tasks (vision, summarization)
 │   ├── model_metadata.py     # Model context lengths, token estimation
@@ -208,7 +208,7 @@ Prompt construction and maintenance across the conversation lifecycle:
 
 - **`system_prompt.py` + `prompt_builder.py`** — assembles the ordered system-prompt tiers (`stable` → `context` → `volatile`): identity/tool guidance/skills, context files, then memory/profile/timestamp blocks
 - **`prompt_caching.py`** — Applies Anthropic cache breakpoints for prefix caching
-- **`context_compressor.py`** — Summarizes middle conversation turns when context exceeds thresholds
+- **`context_compressor/`** — Summarizes middle conversation turns when context exceeds thresholds
 
 → [Prompt Assembly](./prompt-assembly.md), [Context Compression & Prompt Caching](./context-compression-and-caching.md)
 

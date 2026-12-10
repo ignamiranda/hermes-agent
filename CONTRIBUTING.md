@@ -319,7 +319,7 @@ hermes-agent/
 │   ├── tool_executor.py          # Tool dispatch (inline agent-level tools, delegate, registry)
 │   ├── session_persistence.py    # Session/trajectory saving
 │   ├── prompt_builder.py         # System prompt assembly (identity, skills, context files, memory)
-│   ├── context_compressor.py     # Auto-summarization when approaching context limits
+│   ├── context_compressor/       # Auto-summarization when approaching context limits (a topic package)
 │   ├── auxiliary_client.py       # Resolves auxiliary OpenAI clients (summarization, vision)
 │   ├── display.py                # KawaiiSpinner, tool progress formatting
 │   ├── model_metadata.py         # Model context lengths, token estimation
