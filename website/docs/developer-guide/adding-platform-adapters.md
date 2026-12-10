@@ -875,7 +875,7 @@ Six touchpoints:
 ### 5. Cross-Platform Delivery
 
 1. **`gateway/platforms/webhook.py`** — Add `"newplat"` to the delivery type tuple
-2. **`cron/scheduler_delivery.py`** — Add to `_KNOWN_DELIVERY_PLATFORMS` frozenset and `_deliver_result()` platform map
+2. **`cron/scheduler_delivery/`** — Add to the `_KNOWN_DELIVERY_PLATFORMS` frozenset in `constants.py` and the `_deliver_result()` platform map in `deliver.py`
 
 ### 6. CLI Integration
 
