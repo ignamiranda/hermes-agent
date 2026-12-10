@@ -521,7 +521,11 @@ class PythonEnvironment:
             cwd=self.destination.parent, timeout=120,
         )
         if result.returncode:
-            raise InstallError("venv", f"uv venv failed: {result.stderr[-600:]}")
+            # A streamed run merges stderr into stdout and hands the tail back as stderr; a
+            # captured run can leave the reason on either. Never print a bare colon: uv can
+            # also exit non-zero having written nothing, so name the code when it did.
+            reason = (result.stderr or result.stdout or "").strip()[-600:]
+            raise InstallError("venv", f"uv venv failed (exit {result.returncode}): {reason or 'no output'}")
         # Marks the environment as PM's whatever interpreter it runs: a checkout `.venv` built by
         # `pm.build_env --python <any>` is never read as a pre-PM install (pm.extras._built_by_pm).
         with (self.destination / "pyvenv.cfg").open("a", encoding="utf-8") as cfg:
