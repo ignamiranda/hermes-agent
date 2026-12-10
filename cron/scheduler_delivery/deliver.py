@@ -143,28 +143,26 @@ def _should_wrap_cron_response(job: dict, user_cfg: Any) -> bool:
     return bool(cron_cfg.get("wrap_response", True))
 
 
-def local_delivery_request_id(job: Mapping[str, Any], chat_id: str, home: Any) -> str:
+def local_delivery_request_id(job: Mapping[str, Any], chat_id: str, home: Any, source_home: Any) -> str:
     """The admission request id that makes one cron run's local delivery idempotent.
-
     ``run_one_job``/``claim_fire`` attach a durable ``execution_id`` before delivery, so every
     attempt inside one run derives the same id and the second one replays the first instead of
     committing another row: ``admissions.admit`` keys on (principal, target, request), and an
     exact live replay returns ``created`` False. That replay is the atomic guard, which is why
     there is no read-then-write check in front of it -- the duplicate rows this fixes were
     committed by concurrent deliveries of the same run, and a pre-read loses that race.
-
     Dedupe keys on the run, never on the output: a recurring job whose text never changes must
     still deliver on its next run. The fallback for a caller that has no ``execution_id`` is a
     fresh id per call -- no dedupe, and no mutation of the job dict, so no transient key can
-    ride into ``jobs.json``.
-    """
+    ride into ``jobs.json``."""
     import hashlib
     import json
     import uuid
     run_id = job.get("execution_id") or uuid.uuid4().hex
     home_path = home.resolve() if hasattr(home, "resolve") else home
+    source_home_path = source_home.resolve() if hasattr(source_home, "resolve") else source_home
     return hashlib.sha256(json.dumps(
-        [str(home_path), str(job.get("id", "?")), str(run_id), str(chat_id)],
+        [str(source_home_path), str(job.get("id", "?")), str(run_id), str(home_path), str(chat_id)],
         ensure_ascii=False, separators=(",", ":"),
     ).encode("utf-8")).hexdigest()
 
@@ -208,6 +206,10 @@ def _deliver_result(
 
     from gateway.config import load_gateway_config
 
+    # source_home is the hermes home directory, used for deterministic delivery key computation
+    from hermes_constants import get_hermes_home
+    source_home = get_hermes_home().resolve()
+
     # user_cfg is loaded either way: the wrap decision and the delivery settings below reuse it.
     user_cfg = None
     with contextlib.suppress(Exception):
@@ -226,7 +228,7 @@ def _deliver_result(
             f"-------------\n\n"
             f"{content}\n\n"
             "To stop or manage this job, send me a new message "
-            f"(e.g. \"stop reminder {task_name}\")."
+            f"(e.g. \"stop reminder {task_name}\").\n"
         )
     else:
         delivery_content = content
@@ -309,11 +311,10 @@ def _deliver_result(
             continue
         if target["platform"] == "local":
             from gateway.session_cron import deliver_to_local_chat
-            from hermes_constants import get_hermes_home
             home = get_hermes_home().resolve()
             local_error = deliver_to_local_chat(home, target["chat_id"], cleaned_delivery_content,
                                                 diagnostic=for_failure,
-                                                request_id=local_delivery_request_id(job, target["chat_id"], home))
+                                                request_id=local_delivery_request_id(job, target["chat_id"], home, source_home))
             delivery_errors.extend([local_error] if local_error else [])
             reached += not local_error
             continue

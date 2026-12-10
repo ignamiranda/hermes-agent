@@ -15,7 +15,7 @@ JOB = {"id": "nightly-report"}
 
 def _key(job, execution_id):
     from cron.scheduler_delivery import local_delivery_request_id
-    return local_delivery_request_id({**job, "execution_id": execution_id}, SESSION, ".")
+    return local_delivery_request_id({**job, "execution_id": execution_id}, SESSION, ".", SESSION)
 
 
 def _store(tmp_path):
@@ -88,8 +88,9 @@ def test_without_execution_id_a_call_is_never_deduped():
     from cron.scheduler_delivery import local_delivery_request_id
     job = dict(JOB)
 
-    first = local_delivery_request_id(job, SESSION, ".")
-    second = local_delivery_request_id(job, SESSION, ".")
+    first = local_delivery_request_id(job, SESSION, ".", SESSION)
+    second = local_delivery_request_id(job, SESSION, ".", SESSION)
 
+    # Without execution_id, each call generates a new UUID, so keys differ
     assert first != second
     assert job == JOB  # no transient key rides into jobs.json
