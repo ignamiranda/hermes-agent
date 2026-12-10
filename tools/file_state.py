@@ -17,10 +17,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
-# (mtime, read_ts, partial). partial=True when read_file returned a windowed
-# view (offset > 1 or limit < total_lines) — a later write should still warn
-# so the model re-reads in full.
-ReadStamp = tuple[float, float, bool]
+# (mtime, read_ts, partial, redacted). ``partial``: the read served a window that does not
+# reach the file's last line, so reading the remaining pages is the remedy. ``redacted``: the
+# read served every line but the bytes came back masked (a secret replaced, a line too long and
+# cut), so a whole-file overwrite would write the mask — only a targeted edit is safe, and no
+# further read can clear it. Both refuse the overwrite; they differ in what the model can do.
+ReadStamp = tuple[float, float, bool, bool]
 
 # Bounded so long sessions don't accumulate unbounded state.
 _MAX_PATHS_PER_AGENT = 4096
@@ -97,13 +99,15 @@ class FileStateRegistry:
                     self._path_lock_users.pop(resolved, None)
                     self._path_locks.pop(resolved, None)
 
-    def _stamp(self, task_id: str, resolved: str, mtime: float, now: float, partial: bool) -> None:
+    def _stamp(self, task_id: str, resolved: str, mtime: float, now: float, partial: bool,
+               redacted: bool = False) -> None:
         """Caller holds ``_state_lock``."""
         agent_reads = self._reads[task_id]
-        agent_reads[resolved] = (float(mtime), now, bool(partial))
+        agent_reads[resolved] = (float(mtime), now, bool(partial), bool(redacted))
         _evict_oldest(agent_reads, _MAX_PATHS_PER_AGENT)
 
     def record_read(self, task_id: str, resolved: str, *, partial: bool = False,
+                    redacted: bool = False,
                     mtime: Optional[float] = None) -> None:
         if _disabled():
             return
@@ -111,7 +115,7 @@ class FileStateRegistry:
         if mtime is None:
             return
         with self._state_lock:
-            self._stamp(task_id, resolved, mtime, time.time(), partial)
+            self._stamp(task_id, resolved, mtime, time.time(), partial, redacted)
 
     def note_write(self, task_id: str, resolved: str, *, mtime: Optional[float] = None) -> None:
         """Record a successful write: global last-writer AND this agent's own
@@ -160,7 +164,8 @@ class FileStateRegistry:
                         "Re-read the file before writing.")
 
         if stamp is not None:
-            read_mtime, _read_ts, partial = stamp
+            read_mtime, _read_ts, partial, *rest = stamp
+            redacted = bool(rest[0]) if rest else False
             if current_mtime != read_mtime:
                 return (
                     f"{resolved} was modified since you last read it "
@@ -171,6 +176,12 @@ class FileStateRegistry:
                     f"{resolved} was last read with offset/limit pagination "
                     "(partial view). Read the remaining pages, or use patch, "
                     "before overwriting it.")
+            if redacted:
+                return (
+                    f"{resolved} was read in full, but its text came back masked — a secret in it "
+                    "was redacted, or a line was too long and was cut — so writing this view back "
+                    "would put the mask in the file. Every line has been read; there are no "
+                    "remaining pages. Use patch for the lines you mean to change.")
             return None
 
         return (
@@ -228,8 +239,9 @@ def get_registry() -> FileStateRegistry:
 
 
 # Convenience wrappers (short names used at call sites).
-def record_read(task_id: str, resolved_or_path: str | Path, *, partial: bool = False) -> None:
-    _registry.record_read(task_id, str(resolved_or_path), partial=partial)
+def record_read(task_id: str, resolved_or_path: str | Path, *, partial: bool = False,
+                redacted: bool = False) -> None:
+    _registry.record_read(task_id, str(resolved_or_path), partial=partial, redacted=redacted)
 
 
 def note_write(task_id: str, resolved_or_path: str | Path) -> None:

@@ -344,20 +344,33 @@ def _file_metadata(resolved: str) -> tuple | None:
 
 
 def _file_version(resolved: str) -> tuple | None:
-    """A byte snapshot, not just mtime (editors/copy tools can preserve that)."""
+    """A byte snapshot, not just mtime (editors/copy tools can preserve that).
+
+    Both stats are ``os.stat``: ``os.fstat`` reports ``st_ctime`` from a different clock than
+    ``os.stat`` on Windows (handle metadata vs the directory entry), so a version built from
+    the handle's ctime never matched the path's — every file modified since its creation read
+    as "changed under the read", ``stable`` went False, no write baseline was ever recorded,
+    and each read was then refused as a partial view however often it was repeated.
+    """
     if not _on_host(resolved):
         return None
+    fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
     try:
-        if not stat.S_ISREG(os.stat(resolved).st_mode):
+        before = os.stat(resolved)
+        if not stat.S_ISREG(before.st_mode):
             return None
         fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
         with os.fdopen(fd, "rb") as stream:
-            before = os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode):
+            handle = os.fstat(stream.fileno())
+            if not stat.S_ISREG(handle.st_mode):
+                return None
+            # The handle must still name the file ``before`` describes, or the digest below
+            # belongs to a different file than the tuple returned with it.
+            if (handle.st_dev, handle.st_ino, handle.st_size, handle.st_mtime_ns) != (
+                    before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns):
                 return None
             digest = hashlib.file_digest(stream, "sha256").digest()
-            after = os.stat(resolved)
-        fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        after = os.stat(resolved)
         version = tuple(getattr(before, name) for name in fields)
         if version == tuple(getattr(after, name) for name in fields):
             return (*version, digest)

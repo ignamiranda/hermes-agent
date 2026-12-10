@@ -587,6 +587,13 @@ def _record_successful_read(task_data: dict, task_id: str, path: str, resolved_s
     version = (snapshot or _file_version(resolved_str)) if version_before is not None else None
     stable = version is not None and version[:-1] == version_before == _file_metadata(resolved_str)
     complete = False
+    # The read STAMP answers one question: is there more of this file to read? A page that
+    # reaches the last line — or pages that together cover it — ends the paging instruction.
+    # Writable (`complete`) is the stricter question: round-trippable bytes from a version
+    # that held still. A masked read (a secret replaced, a line too long and cut) or a read
+    # raced by another writer is fully served yet still not writable, so the stamp must not
+    # claim pagination: "read the remaining pages" is unanswerable for a file that has none.
+    served_whole = not partial
     with _read_tracker_lock:
         count, dedup = _note_read_served(task_data, dedup_key, path, offset, limit)
         task_data["read_history"].add((path, offset, limit))
@@ -603,11 +610,10 @@ def _record_successful_read(task_data: dict, task_id: str, path: str, resolved_s
             # not revive a baseline after a partial read of a different version.
             complete = baselines.get(resolved_str) == version
             if not complete:
-                complete = not partial
-                if partial and end_line is not None:
-                    complete, redacted = _note_read_coverage(
+                if not served_whole and end_line is not None:
+                    served_whole, redacted = _note_read_coverage(
                         task_data, resolved_str, version, offset, end_line, total_lines, redacted)
-                complete = complete and not redacted
+                complete = served_whole and not redacted
             if complete:
                 baselines[resolved_str] = version
                 task_data.setdefault("blind_patches", {}).pop(resolved_str, None)
@@ -618,8 +624,12 @@ def _record_successful_read(task_data: dict, task_id: str, path: str, resolved_s
             task_data["dedup_generation_reads"].discard(dedup_key)
         _cap_read_tracker_data(task_data)
 
+    # A baseline already vouches for the bytes, so a masked page of the same version is not
+    # worth a refusal. Without one, the mask is what blocks the overwrite — name it.
     try:
-        file_state.record_read(task_id, resolved_str, partial=not complete)
+        file_state.record_read(task_id, resolved_str,
+                               partial=not (served_whole or complete),
+                               redacted=bool(redacted) and not complete)
     except Exception:
         logger.debug("file_state.record_read failed", exc_info=True)
 
