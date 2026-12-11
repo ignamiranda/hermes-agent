@@ -13,6 +13,7 @@ import pytest
 from pm.environments import install_state_dir, install_state_permission_message
 
 
+@pytest.mark.spawns_gateway_lookalike
 @pytest.mark.parametrize("phase", ["preparation", "activation"])
 def test_bootstrap_reports_unwritable_install_once(tmp_path, monkeypatch, phase):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
@@ -38,7 +39,10 @@ import hermes_bootstrap
 """
     result = subprocess.run(
         [sys.executable, "-S", "-c", code, str(target), phase],
-        env={k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"} | {"PYTHONPATH": str(root)},
+        env={k: v for k, v in os.environ.items() if k not in ("PYTEST_CURRENT_TEST", "HERMES_HOME")} | {
+            "PYTHONPATH": str(root),
+            "HERMES_HOME": str(tmp_path / "home"),
+        },
         capture_output=True, text=True, timeout=30,
         check=False,
     )
@@ -52,6 +56,7 @@ import hermes_bootstrap
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.spawns_gateway_lookalike
 def test_pm_repair_reports_unwritable_runtime_without_traceback(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
     root = Path(__file__).resolve().parents[2]
@@ -62,7 +67,8 @@ import sys
 from pm import runtime
 
 runtime.is_runtime = lambda: False
-def denied(*args):
+
+def denied(*args, **kwargs):
     raise PermissionError(errno.EACCES, "Permission denied", sys.argv[1])
 runtime.run_cli = denied
 from pm.cli import main
@@ -70,7 +76,10 @@ raise SystemExit(main(["repair"]))
 """
     result = subprocess.run(
         [sys.executable, "-c", code, str(target)],
-        env={**os.environ, "PYTHONPATH": str(root)},
+        env={k: v for k, v in os.environ.items() if k not in ("PYTEST_CURRENT_TEST", "HERMES_HOME")} | {
+            "PYTHONPATH": str(root),
+            "HERMES_HOME": str(tmp_path / "home"),
+        },
         capture_output=True, text=True, timeout=30,
         check=False,
     )
