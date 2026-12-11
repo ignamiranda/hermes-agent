@@ -38,7 +38,7 @@ import hermes_bootstrap
 """
     result = subprocess.run(
         [sys.executable, "-S", "-c", code, str(target), phase],
-        env={**os.environ, "PYTHONPATH": str(root)},
+        env={k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"} | {"PYTHONPATH": str(root)},
         capture_output=True, text=True, timeout=30,
         check=False,
     )

@@ -618,6 +618,17 @@ def _legacy_post_swap_invocation(argv: list[str]) -> tuple[Path, list[str]] | No
     return Path(argv[marker + 1]), argv[1:marker]
 
 
+def _pytest_runs_this_checkout() -> bool:
+    """Return true if this process is the pytest process that runs the checkout.
+
+    ``PYTEST_CURRENT_TEST`` is inherited by every child process, so a child that
+    boots like a real CLI would be silenced by that marker. We key the stand-down
+    on ``pytest`` being present in the local ``sys.modules`` — the process-local
+    check distinguishes the suite's own process from its children.
+    """
+    return "pytest" in sys.modules
+
+
 # Everything below imports Hermes packages, so the root goes on sys.path first. A venv
 # editable-installed from a pre-PM tree maps only the top-level packages it knew then:
 # without this, ``pm`` is unimportable and the launch silently skips PM adoption.

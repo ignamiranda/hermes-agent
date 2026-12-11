@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import errno
 import io
+import json
 import os
 import socket
 import subprocess
@@ -664,6 +665,79 @@ class TestNeverFreeEnviron:
             grown = tracemalloc.get_traced_memory()[0] - before
             assert grown < 64 * 1024, f"20k set/del of 4 names grew the heap by {grown} bytes"
         """)], check=True, cwd=str(Path(__file__).resolve().parents[1]), timeout=120)
+
+
+@pytest.mark.spawns_gateway_lookalike
+def test_pytest_ownership_is_this_process_not_an_inherited_marker(tmp_path):
+    """A child a test spawns boots like a real CLI, so it must still activate dependencies.
+
+    ``PYTEST_CURRENT_TEST`` is pytest's marker and every child inherits it. Keying the
+    stand-down on it answered for those children too: several tests spawn one to assert what
+    ``activate_dependencies`` does (a broken environment refuses ``chat`` with
+    ``hermes pm repair``) and were reading returncode 0 instead, because the one behaviour
+    they exist to pin had been skipped. The discriminator is process-local — ``pytest`` in
+    ``sys.modules`` — so the suite stands down and its children do not.
+    """
+    # Mock activate_dependencies before importing hermes_bootstrap, which imports pm.environments.
+    # This prevents the import from trying to read the real ~/.hermes/manifest.json.
+    import pm.environments as environments
+    from hermes_cli import _early_recovery, venv_sync
+
+    _original_activate = environments.activate_dependencies
+    _original_recover = _early_recovery.recover_if_needed
+    _original_prepare_launch = venv_sync.prepare_launch
+    try:
+        calls = []
+        environments.activate_dependencies = lambda project_root: calls.append(str(project_root))
+        _early_recovery.recover_if_needed = lambda *args, **kwargs: False
+        venv_sync.prepare_launch = lambda *args, **kwargs: None
+
+        import hermes_bootstrap
+
+        # The suite's own process: still stands down, and not because of the env marker.
+        assert "pytest" in sys.modules
+        marker = os.environ.pop("PYTEST_CURRENT_TEST", None)
+        try:
+            assert hermes_bootstrap._pytest_runs_this_checkout() is True
+        finally:
+            if marker is not None:
+                os.environ["PYTEST_CURRENT_TEST"] = marker
+    finally:
+        environments.activate_dependencies = _original_activate
+        _early_recovery.recover_if_needed = _original_recover
+        venv_sync.prepare_launch = _original_prepare_launch
+
+    program = textwrap.dedent("""
+        import json, os, sys
+        root = sys.argv[1]
+        sys.path.insert(0, root)
+        os.environ["PYTEST_CURRENT_TEST"] = "tests/test_hermes_bootstrap.py::t (call)"
+        import pm.environments as environments
+        from hermes_cli import _early_recovery, venv_sync
+        calls = []
+        environments.activate_dependencies = lambda project_root: calls.append(str(project_root))
+        _early_recovery.recover_if_needed = lambda *args, **kwargs: False
+        venv_sync.prepare_launch = lambda *args, **kwargs: None
+        sys.argv = ["hermes", "-z", "hi"]
+        import hermes_bootstrap
+        print(json.dumps({"pytest_loaded": "pytest" in sys.modules,
+                          "stands_down": hermes_bootstrap._pytest_runs_this_checkout(),
+                          "activated": calls}))
+    """).strip()
+    child = subprocess.run(
+        [sys.executable, "-S", "-c", program, str(Path(__file__).resolve().parents[1])],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+             "HERMES_HOME": str(tmp_path / "home")},
+        capture_output=True, text=True, timeout=60, check=False,
+    )
+    assert child.returncode == 0, child.stderr
+    result = json.loads(child.stdout.splitlines()[-1])
+    assert result["pytest_loaded"] is False, "the probe child imported pytest; it proves nothing"
+    assert result["stands_down"] is False, (
+        "an inherited PYTEST_CURRENT_TEST still read as 'pytest owns this checkout'")
+    assert result["activated"] == [str(Path(__file__).resolve().parents[1])], (
+        "the child activated dependencies, so every test that spawns a CLI to assert "
+        "what activation does passes without testing it")
 
 
 def _which_311_windows(cmd, mode=os.F_OK | os.X_OK, path=None, *, implicit_cwd=True):
