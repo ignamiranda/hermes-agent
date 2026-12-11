@@ -13,6 +13,7 @@ import pytest
 from pm.environments import install_state_dir, install_state_permission_message
 
 
+@pytest.mark.spawns_gateway_lookalike
 @pytest.mark.parametrize("phase", ["preparation", "activation"])
 def test_bootstrap_reports_unwritable_install_once(tmp_path, monkeypatch, phase):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
@@ -40,7 +41,7 @@ import hermes_bootstrap
         [sys.executable, "-S", "-c", code, str(target), phase],
         # The child inherits PYTEST_CURRENT_TEST from this process on purpose: the stand-down
         # is process-local, so a child that looks like a real CLI must still activate.
-        env={**os.environ, "PYTHONPATH": str(root)},
+        env={k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"} | {"PYTHONPATH": str(root)},
         capture_output=True, text=True, timeout=30,
         check=False,
     )
@@ -54,6 +55,7 @@ import hermes_bootstrap
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.spawns_gateway_lookalike
 def test_pm_repair_reports_unwritable_runtime_without_traceback(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
     root = Path(__file__).resolve().parents[2]
@@ -72,7 +74,7 @@ raise SystemExit(main(["repair"]))
 """
     result = subprocess.run(
         [sys.executable, "-c", code, str(target)],
-        env={**os.environ, "PYTHONPATH": str(root)},
+        env={k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"} | {"PYTHONPATH": str(root)},
         capture_output=True, text=True, timeout=30,
         check=False,
     )

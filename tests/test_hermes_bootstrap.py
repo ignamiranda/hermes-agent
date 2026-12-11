@@ -706,8 +706,10 @@ def test_pytest_ownership_is_this_process_not_an_inherited_marker(tmp_path):
     """).strip()
     child = subprocess.run(
         [sys.executable, "-S", "-c", program, str(Path(__file__).resolve().parents[1])],
-        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
-             "HERMES_HOME": str(tmp_path / "home")},
+        env={k: v for k, v in os.environ.items() if k not in ("PYTEST_CURRENT_TEST", "HERMES_HOME")} | {
+             "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+             "HERMES_HOME": str(tmp_path / "home")
+        },
         capture_output=True, text=True, timeout=60, check=False,
     )
     assert child.returncode == 0, child.stderr
