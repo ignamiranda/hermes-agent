@@ -300,6 +300,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Menlo, Consolas, monospace"). Lets users use a Nerd Font without patching the app.
         "font_family": "",
         "timeout": 180,
+        # When true, terminal commands run as background processes by default (non-blocking).
+        # When false, commands run in the foreground (blocking until completion).
+        # Can be overridden per-call with `background=true` or `background=false`.
+        "default_background": False,
         # Seconds between SIGTERM and escalated SIGKILL for host process trees (browser daemons). 0
         # = SIGTERM only.
         "daemon_term_grace_seconds": 2.0,

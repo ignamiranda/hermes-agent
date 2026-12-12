@@ -967,6 +967,7 @@ def _get_env_config() -> dict[str, Any]:
         "host_cwd": host_cwd,
         "docker_mount_cwd_to_workspace": mount_docker_cwd,
         "timeout": _parse_env_var("TERMINAL_TIMEOUT", "180"),
+        "default_background": _tenv_bool("TERMINAL_DEFAULT_BACKGROUND", "false"),
         "lifetime_seconds": _parse_env_var("TERMINAL_LIFETIME_SECONDS", "300"),
         # SSH-specific config
         "ssh_host": _tenv("TERMINAL_SSH_HOST", ""),
@@ -1299,7 +1300,7 @@ _PROMOTED_NOTE = (
 
 def _plan_execution(
     command: Any, *, task_id: Optional[str], timeout: Optional[int],
-    background: bool, _host_local: bool,
+    background: Optional[bool], _host_local: bool,
 ) -> _ExecPlan:
     """Resolve backend, env-cache key, image, cwd and timeout for one call.
 
@@ -1314,6 +1315,8 @@ def _plan_execution(
         ))
 
     config = _get_env_config()
+    # Resolve background default from config if not explicitly set
+    background = background if background is not None else config.get("default_background", False)
     # Per-task overrides (RL/benchmark envs, ACP workspace cwd, a device task's bound backend) win
     # over the global env-var config; ``resolve_task_overrides`` reads the raw task id first, then
     # the collapsed container id.
@@ -1613,7 +1616,7 @@ def _degraded_result(e: EnvironmentConnectionError, task_id: Optional[str]) -> s
 
 def terminal_tool(
     command: str,
-    background: bool = False,
+    background: Optional[bool] = None,
     timeout: Optional[int] = None,
     task_id: Optional[str] = None,
     session_id: Optional[str] = None,
@@ -1765,8 +1768,7 @@ TERMINAL_SCHEMA = {
             "command": {"type": "string"},
             "background": {
                 "type": "boolean",
-                "description": "Only for commands that must keep running after this call returns; returns a session_id.",
-                "default": False
+                "description": "Only for commands that must keep running after this call returns; returns a session_id. Defaults to config.terminal.default_background (currently False).",
             },
             "timeout": {
                 "type": "integer",
@@ -1836,7 +1838,11 @@ def _handle_terminal(args, **kw):
     persist_on_release = bool(args.get("persist_on_release", False))
     if not isinstance(heartbeat, int) or isinstance(heartbeat, bool) or heartbeat < 0:
         return tool_error("heartbeat must be a whole number of seconds (0 disables; positive values are clamped to min 60).")
-    if not args.get("background", False):
+    # Resolve background from config if not explicitly set
+    background_val = args.get("background")
+    if background_val is None:
+        background_val = _get_env_config().get("default_background", False)
+    if not background_val:
         if notify or watch_patterns or notify_on_complete:
             return tool_error(
                 "notify only applies to background commands (foreground "
@@ -1873,7 +1879,7 @@ def _handle_terminal(args, **kw):
         notify_on_complete = True  # the heartbeat rides the completion delivery path
     return terminal_tool(
         command=args.get("command"),
-        background=args.get("background", False),
+        background=args.get("background"),  # None -> resolved from config.default_background
         timeout=args.get("timeout"),
         task_id=kw.get("task_id"),
         session_id=kw.get("session_id"),

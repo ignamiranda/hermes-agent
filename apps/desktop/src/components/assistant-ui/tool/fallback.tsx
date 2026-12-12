@@ -1157,7 +1157,6 @@ function ToolRunHeader({
             <DrawerSummary instant={instant} live={live} text={summary} />
           </FadeText>
           {userDevice && <UserDeviceMark />}
-          <span className="tool-summary-count">{count} steps</span>
           <span className="tool-summary-duration">
             <TimelineTimestamp completedAt={completedAt} timestamp={startedAt} />
           </span>

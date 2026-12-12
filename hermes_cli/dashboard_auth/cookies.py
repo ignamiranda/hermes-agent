@@ -221,8 +221,7 @@ def parse_pkce_payload(raw: str) -> dict[str, str]:
     Legacy forms can never match — they always contain ``%`` (URL-encoded, #99176) or a raw ``;`` (oldest
     flat form), both outside the base64url alphabet. Split as-is WITHOUT unquoting the payload — the
     ``next`` segment carries its own single URL-encoding, and unquoting here would turn a ``%3B`` inside it
-    into a bogus delimiter and truncate the post-login target. Neither newer format can contain a raw ``;``.
-    """
+    into a bogus delimiter and truncate the post-login target. Neither newer format can contain a raw ``;``."""
     if _B64URL_RE.match(raw):
         try:
             padded = raw + "=" * (-len(raw) % 4)
@@ -255,4 +254,7 @@ def clear_sso_attempt_cookie(response: Response, *, prefix: str = "", gateway: s
 
 def detect_https(request: Request) -> bool:
     """``Secure`` flag decision (honours ``X-Forwarded-Proto`` under uvicorn ``proxy_headers``)."""
+    forwarded = request.headers.get("x-forwarded-proto", "")
+    if forwarded.lower() == "https":
+        return True
     return request.url.scheme == "https"
