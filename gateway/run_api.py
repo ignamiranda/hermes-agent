@@ -99,7 +99,7 @@ class GatewayDashboardMount:
         # GET /, so the gateway-hosted listener never publishes it.
         web.app.state.withhold_session_token = True
         own_url = _listener_public_url(webapp)
-        if own_url is not None:
+        if own_url:
             web.app.state.listener_public_url = own_url
         elif hasattr(web.app.state, "listener_public_url"):
             delattr(web.app.state, "listener_public_url")

@@ -78,6 +78,7 @@ agent-browser/
 *.pem
 privvy*
 images/
+patches/
 __pycache__/
 hermes_agent.egg-info/
 wandb/
