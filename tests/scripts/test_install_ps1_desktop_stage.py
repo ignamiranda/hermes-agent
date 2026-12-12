@@ -56,6 +56,24 @@ public static class FakePy {
                 "apps", "desktop", "release", "win-unpacked");
             Directory.CreateDirectory(dir);
             File.WriteAllText(Path.Combine(dir, "Hermes.exe"), "fake");
+            // The packaged install stamp (electron-builder copies it into
+            // resources/). The AUMID the installer registers must come from
+            // HERE, so the test uses a value no hardcoded literal could
+            // produce.
+            string resources = Path.Combine(dir, "resources");
+            Directory.CreateDirectory(resources);
+            File.WriteAllText(
+                Path.Combine(resources, "install-stamp.json"),
+                "{\"schemaVersion\":1,\"appId\":\"com.nousresearch.hermes-teststamp\","
+                + "\"displayName\":\"Hermes Test Stamp\"}");
+            // The standalone icon.ico electron-builder ships beside the exe
+            // (extraResources -> resources/icon.ico). Its presence is what
+            // makes the installer register the AUMID's IconUri, so the fake
+            // build writes one to exercise that path. FAKE_NO_ICON drops it,
+            // for the branch that clears a stale IconUri.
+            if (Environment.GetEnvironmentVariable("FAKE_NO_ICON") != "1") {
+                File.WriteAllBytes(Path.Combine(resources, "icon.ico"), new byte[] { 0, 0, 1, 0 });
+            }
         }
         return 0;
     }
@@ -110,11 +128,44 @@ function New-Object {
 
 function New-Item {
     param([string]$ItemType, [switch]$Force, [string]$Path)
+    # A registry path creates a KEY, not a directory: it never touches the
+    # disk, so the directory guard below must not apply to it. Record it
+    # instead of writing it -- the real user registry stays untouched.
+    if ($Path -like "HKCU:*" -or $Path -like "HKLM:*") {
+        Add-Content -Path $env:REGISTRY_LOG -Value ("NEWKEY " + $Path)
+        return
+    }
     if (-not [IO.Path]::GetFullPath($Path).StartsWith(
         [IO.Path]::GetFullPath($env:FAKE_INSTALL_DIR), [StringComparison]::OrdinalIgnoreCase)) {
         throw "test blocked directory creation outside temporary install: $Path"
     }
     Microsoft.PowerShell.Management\New-Item -ItemType $ItemType -Force:$Force -Path $Path
+}
+
+function Set-ItemProperty {
+    param([string]$Path, [string]$Name, [object]$Value, [string]$Type)
+    # Record the value the installer WOULD write; never write to the real
+    # per-user registry.
+    Add-Content -Path $env:REGISTRY_LOG -Value ("SETPROP $Path|$Name|$Value")
+}
+
+function Remove-ItemProperty {
+    param([string]$Path, [string]$Name, [string]$Force)
+    # A removal is a registry WRITE too: record it, never perform it.
+    Add-Content -Path $env:REGISTRY_LOG -Value ("DELPROP $Path|$Name")
+}
+
+function Test-Path {
+    param([string]$Path, [string]$PathType, [switch]$LiteralPath)
+    # A registry path is never present in the test's world: the installer
+    # must therefore always take its "create the key" branch.
+    if ($Path -like "HKCU:*" -or $Path -like "HKLM:*") {
+        return $false
+    }
+    if ($PathType) {
+        return Microsoft.PowerShell.Management\Test-Path -Path $Path -PathType $PathType
+    }
+    return Microsoft.PowerShell.Management\Test-Path -Path $Path
 }
 
 function icacls {
@@ -219,13 +270,12 @@ def test_complete_stage_writes_pinned_install_marker(tmp_path: Path) -> None:
     assert marker["pinnedBranch"] == "main"
 
 
-def test_desktop_stage_uses_pm_sync_and_product_cli(tmp_path: Path) -> None:
-    """-Stage desktop (without -IncludeDesktop — the standalone contract)
-    runs the CURRENT path: the shared completion tail (source_completion.py
-    --desktop, the same call `hermes update` makes) builds the products; the produced
-    artifact is probed, ACL-granted, and shortcut-ed — with icacls,
-    ie4uinit.exe, and WScript.Shell intercepted in the wrapper boundary so
-    nothing outside the temp dirs is touched."""
+def _run_desktop_stage(
+    tmp_path: Path, *, fake_no_icon: bool = False
+) -> tuple[Path, list[str], list[list[str]] | str, Path, Path]:
+    """Drive -Stage desktop through the real installer inside the wrapper
+    boundary and return (produced exe, registry log lines, fake-python calls,
+    icacls log, shortcut log)."""
     powershell = shutil.which("powershell")
     if not powershell:
         pytest.skip("Windows PowerShell is required")
@@ -236,6 +286,7 @@ def test_desktop_stage_uses_pm_sync_and_product_cli(tmp_path: Path) -> None:
     py_log = tmp_path / "fake-python.log"
     wsh_log = tmp_path / "wsh.log"
     icacls_log = tmp_path / "icacls.log"
+    registry_log = tmp_path / "registry.log"
     fake_python = scripts / "python.exe"
     _compile_fake_python(powershell, fake_python)
 
@@ -255,7 +306,10 @@ def test_desktop_stage_uses_pm_sync_and_product_cli(tmp_path: Path) -> None:
         "FAKE_INSTALL_DIR": str(install_dir),
         "WSH_LOG": str(wsh_log),
         "ICACLS_LOG": str(icacls_log),
+        "REGISTRY_LOG": str(registry_log),
     }
+    if fake_no_icon:
+        env["FAKE_NO_ICON"] = "1"
     run = subprocess.run(
         [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
          "-File", str(wrapper),
@@ -268,6 +322,20 @@ def test_desktop_stage_uses_pm_sync_and_product_cli(tmp_path: Path) -> None:
 
     calls = [l.split("\u0001") for l in py_log.read_text().splitlines()] if py_log.exists() else "NO LOG"
     assert run.returncode == 0, f"{run.stdout}{run.stderr}\nFAKE LOG:\n{calls}"
+    exe = install_dir / "apps" / "desktop" / "release" / "win-unpacked" / "Hermes.exe"
+    registry_lines = registry_log.read_text().splitlines() if registry_log.exists() else []
+    return exe, registry_lines, calls, icacls_log, wsh_log
+
+
+def test_desktop_stage_uses_pm_sync_and_product_cli(tmp_path: Path) -> None:
+    """-Stage desktop (without -IncludeDesktop — the standalone contract)
+    runs the CURRENT path: the shared completion tail (source_completion.py
+    --desktop, the same call `hermes update` makes) builds the products; the produced
+    artifact is probed, ACL-granted, shortcut-ed and AppUserModelId-registered
+    — with icacls, ie4uinit.exe, WScript.Shell and the registry writes
+    intercepted in the wrapper boundary so nothing outside the temp dirs (and
+    nothing in the real user registry) is touched."""
+    exe, registry_lines, calls, icacls_log, wsh_log = _run_desktop_stage(tmp_path)
 
     assert isinstance(calls, list)
     # 1./2. one completion call with the desktop product selected (never a `build`
@@ -277,7 +345,6 @@ def test_desktop_stage_uses_pm_sync_and_product_cli(tmp_path: Path) -> None:
     assert len(completion) == 1 and "--desktop" in completion[0], calls
     assert not any(c[-2:] == ["desktop", "--build-only"] or "sync_venv" in " ".join(c) for c in calls), calls
     # 3. the stage probed the artifact the fake build produced.
-    exe = install_dir / "apps" / "desktop" / "release" / "win-unpacked" / "Hermes.exe"
     assert exe.is_file(), calls
     # 4. ACL grant hit the intercepted icacls with the produced exe's dir.
     icacls_lines = icacls_log.read_text().splitlines()
@@ -297,3 +364,36 @@ def test_desktop_stage_uses_pm_sync_and_product_cli(tmp_path: Path) -> None:
         assert line.startswith("SAVED:"), shortcuts
         target = line.split("|")[0][len("SAVED:"):]
         assert target == str(exe), shortcuts
+    # 7. the AppUserModelID was registered under the per-user AppUserModelId
+    #    key, with the id and display name the PACKAGED STAMP carries (not a
+    #    hardcoded default), so Windows attributes the app's toasts to it
+    #    instead of the raw 'Electron' executable identity.
+    key = "HKCU:\\Software\\Classes\\AppUserModelId\\com.nousresearch.hermes-teststamp"
+    assert f"NEWKEY {key}" in registry_lines, registry_lines
+    props = {line.split("|", 2)[1]: line.split("|", 2)[2]
+             for line in registry_lines if line.startswith("SETPROP " + key + "|")}
+    assert props.get("DisplayName") == "Hermes Test Stamp", registry_lines
+    # IconUri points at the standalone icon.ico that electron-builder ships
+    # beside the exe, so Windows draws the toast with the app's own icon
+    # rather than the generic Electron one.
+    icon = exe.parent / "resources" / "icon.ico"
+    assert icon.is_file(), icon
+    assert props.get("IconUri") == str(icon), registry_lines
+
+
+def test_desktop_stage_clears_a_stale_aumid_icon_uri(tmp_path: Path) -> None:
+    """A build with no icon.ico must CLEAR the registered IconUri, not leave
+    a dangling path: Windows renders a blank/default icon for one, and a
+    stale path outlives the file it named."""
+    exe, registry_lines, _calls, _icacls_log, _wsh_log = _run_desktop_stage(tmp_path, fake_no_icon=True)
+
+    key = "HKCU:\\Software\\Classes\\AppUserModelId\\com.nousresearch.hermes-teststamp"
+    assert f"NEWKEY {key}" in registry_lines, registry_lines
+    # No icon shipped -> no IconUri written...
+    props = {line.split("|", 2)[1]: line.split("|", 2)[2]
+             for line in registry_lines if line.startswith("SETPROP " + key + "|")}
+    assert "IconUri" not in props, registry_lines
+    # ...and a stale one from an earlier install is removed.
+    assert f"DELPROP {key}|IconUri" in registry_lines, registry_lines
+    assert not (exe.parent / "resources" / "icon.ico").exists()
+

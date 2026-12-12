@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
+import productIdentity from '../product-identity.cjs'
+
 import {
   FALLBACK_BRANCH,
   FALLBACK_COMMIT,
@@ -137,5 +139,31 @@ test('commit builds retain exact provenance without entering an update channel',
     assert.throws(() => buildStampPayload(baseStamp, { ...env, HERMES_BUILD_COMMIT: 'a'.repeat(40) }, platform, { runtime }), /commit/i)
     assert.throws(() => buildStampPayload(baseStamp, { ...env, HERMES_PAYLOAD_TAG: 'v1.2.3' }, platform, { runtime }), /tag/i)
   }
+})
+
+// ── the Windows AppUserModelID contract ─────────────────────────────────────
+// The installer registers this id so Windows brands the app's toasts with the
+// app's name instead of the raw executable identity ('Electron'). The stamp is
+// the handshake between the build and the installer, so it must carry the id
+// the app actually runs under -- and that id has ONE source: product-identity.
+
+test('the stamp carries the product identity appId the installer registers', () => {
+  const stamp = buildStampPayload(baseStamp, {})
+  assert.equal(stamp.appId, productIdentity.appId)
+  assert.equal(stamp.displayName, productIdentity.displayName)
+})
+
+test('a variant build stamps the identity it actually runs under', () => {
+  // The identity is injected (as stageDesktopLaunchers does), so a canary or
+  // commit build registers ITS id -- never the default release's.
+  const canaryIdentity = {
+    ...productIdentity,
+    appId: 'com.nousresearch.hermes-canary',
+    displayName: 'Hermes Canary'
+  }
+  const stamp = buildStampPayload(baseStamp, { HERMES_DESKTOP_VARIANT: 'bundled' }, 'win32', { runtime }, canaryIdentity)
+  assert.equal(stamp.appId, 'com.nousresearch.hermes-canary')
+  assert.equal(stamp.displayName, 'Hermes Canary')
+  assert.notEqual(stamp.appId, productIdentity.appId)
 })
 

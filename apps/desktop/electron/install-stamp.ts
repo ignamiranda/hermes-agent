@@ -97,6 +97,16 @@ export interface InstallStamp {
   signedDmg?: true
   /** Pinned release tag; null for channel builds, one-offs and bootstrap. */
   tag: string | null
+  /**
+   * The Windows AppUserModelID this artifact runs under. Windows attributes a
+   * toast to the AUMID REGISTERED for the app, so an unregistered id falls
+   * back to the raw executable identity ('Electron'). The installer registers
+   * this value so notifications are branded with the app's own name.
+   * Absent on non-Windows artifacts and on stamps written before this field.
+   */
+  appId?: string | null
+  /** The display name that goes with `appId` (variant builds differ: 'Hermes Canary'). */
+  displayName?: string | null
 }
 
 declare const __HERMES_INSTALL_STAMP__: InstallStamp

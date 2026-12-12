@@ -208,8 +208,11 @@ function main() {
 
 /** One artifact schema for source, bundled and Light builds.
  * The PM bundle builder supplies launch paths only for bundled artifacts.
+ * The identity is injected (like stageDesktopLaunchers) so the stamp's
+ * appId/displayName come from the ONE product-identity source, and so a
+ * variant build stamps the id it actually runs under.
  */
-export function buildStampPayload(stamp, env = process.env, platform = process.platform, payload = null) {
+export function buildStampPayload(stamp, env = process.env, platform = process.platform, payload = null, identity = productIdentity) {
   const variant = (env.HERMES_DESKTOP_VARIANT || "").trim()
   const channelBuild = channelBuildRequest(env)
   if (channelBuild && (stamp.commit !== channelBuild.commit || stamp.dirty)) throw new Error('Channel build identity does not match stamp')
@@ -275,6 +278,12 @@ export function buildStampPayload(stamp, env = process.env, platform = process.p
 
     updateMechanism: commitBuild ? 'external' : updateMechanism,
     tag: channelBuild?.receiverCandidate ? channelBuild.releaseTag : env.HERMES_PAYLOAD_TAG || null,
+    // The Windows AppUserModelID and its display name: the installer registers
+    // them so Windows brands the app's toasts with the app's name instead of
+    // the raw executable identity ('Electron'). They come from product-identity
+    // so a variant build registers the id it actually runs under.
+    appId: identity.appId,
+    displayName: identity.displayName,
     ...(bundleEnv ? { bundleEnv } : {}),
     ...(bundled ? { runtime: payload.runtime } : {})
   }

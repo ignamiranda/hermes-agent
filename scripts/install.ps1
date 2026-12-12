@@ -1713,8 +1713,75 @@ function New-DesktopShortcuts {
         } catch {
             # ie4uinit may be absent/renamed on some SKUs -- ignore.
         }
+
+        Register-AppUserModelId -TargetExe $TargetExe -WorkDir $workDir -IconIco $iconIco
     } catch {
         Write-Warn "Skipping shortcut creation: $($_.Exception.Message)"
+    }
+}
+
+function Register-AppUserModelId {
+    param(
+        [Parameter(Mandatory = $true)][string]$TargetExe,
+        [Parameter(Mandatory = $true)][string]$WorkDir,
+        [string]$IconIco
+    )
+
+    # Windows attributes a toast notification to the AppUserModelID (AUMID)
+    # REGISTERED for the app. The Electron app calls
+    # app.setAppUserModelId(<appId>) at startup, but without a matching
+    # registry entry Windows falls back to the raw executable identity, which
+    # for an Electron app is 'Electron' -- the toast is then branded
+    # 'Electron' and the Start Menu shows an 'Electron' entry.
+    # Registering the id per-user (HKCU, no admin rights) fixes both.
+    #
+    # The id comes from the packaged install-stamp.json, which the build
+    # writes from the ONE product-identity source. A variant build (canary,
+    # commit build) stamps a different id and display name than the default
+    # release, so the stamp -- not a literal here -- is what gets registered.
+    # Best-effort: a registry failure must never fail an otherwise-good install.
+    try {
+        $defaultAppId = 'com.nousresearch.hermes'
+        $defaultDisplayName = 'Hermes'
+        $appId = $defaultAppId
+        $displayName = $defaultDisplayName
+
+        $stampPath = Join-Path $WorkDir 'resources\install-stamp.json'
+        if (Test-Path $stampPath) {
+            try {
+                $stamp = Get-Content -Path $stampPath -Raw | ConvertFrom-Json
+                if ($stamp.PSObject.Properties.Name -contains 'appId' -and $stamp.appId) {
+                    $appId = [string]$stamp.appId
+                }
+                if ($stamp.PSObject.Properties.Name -contains 'displayName' -and $stamp.displayName) {
+                    $displayName = [string]$stamp.displayName
+                }
+            } catch {
+                Write-Warn "Could not read install stamp $stampPath : $($_.Exception.Message)"
+            }
+        } else {
+            Write-Warn "No install stamp at $stampPath; registering the default AppUserModelId $defaultAppId"
+        }
+
+        $key = "HKCU:\Software\Classes\AppUserModelId\$appId"
+        if (-not (Test-Path $key)) {
+            New-Item -Path $key -Force | Out-Null
+        }
+        Set-ItemProperty -Path $key -Name 'DisplayName' -Value $displayName
+        # IconUri only when a real .ico file exists: a dangling path makes
+        # Windows fall back to a blank/default icon. A stale value from an
+        # earlier install is removed rather than left pointing at a file
+        # that is no longer there.
+        if ($IconIco -and (Test-Path $IconIco)) {
+            Set-ItemProperty -Path $key -Name 'IconUri' -Value $IconIco
+        } else {
+            # Remove-ItemProperty errors when the value is absent, so the
+            # removal is best-effort on its own.
+            Remove-ItemProperty -Path $key -Name 'IconUri' -ErrorAction SilentlyContinue
+        }
+        Log "Registered AppUserModelId $appId (DisplayName '$displayName')"
+    } catch {
+        Write-Warn "Could not register AppUserModelId: $($_.Exception.Message)"
     }
 }
 
