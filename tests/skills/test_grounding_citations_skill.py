@@ -1,4 +1,4 @@
-"""Tests for the grounded-citations bundled skill.
+"""Tests for the grounding-citations bundled skill.
 
 Covers the behavior of ``scripts/sources.py`` — the citation ledger
 that assigns stable ``url -> [n]`` ids, renders Sources blocks, and verifies a
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-SKILL_DIR = Path(__file__).resolve().parents[2] / "skills" / "research" / "grounded-citations"
+SKILL_DIR = Path(__file__).resolve().parents[2] / "skills" / "research" / "grounding-citations"
 SCRIPT = SKILL_DIR / "scripts" / "sources.py"
 
 

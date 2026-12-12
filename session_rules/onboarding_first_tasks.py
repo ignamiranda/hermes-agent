@@ -184,7 +184,7 @@ FIRST_TASKS: tuple[FirstTask, ...] = (
         done="The four pages exist, the links work and the index is shown."),
     FirstTask(
         "explain", "Explain a topic I care about", _always,
-        ("grounded-citations", "claude-design", "p5js", "blocked-page-recovery"),
+        ("grounding-citations", "claude-design", "p5js", "blocked-page-recovery"),
         goal="explain a topic they care about on one page built around a figure they can play with",
         steps=(
             "If the label they clicked names a topic, use it. Otherwise offer three guesses from what you know about "
@@ -212,7 +212,7 @@ FIRST_TASKS: tuple[FirstTask, ...] = (
         done="The page is shown and every idea has its timestamp and quote."),
     FirstTask(
         "watch", "Watch something for me daily", _always,
-        ("competitor-news-monitor|product-price-monitor", "grounded-citations"),
+        ("competitor-news-monitor|product-price-monitor", "grounding-citations"),
         goal="watch something for them every day and report here",
         steps=(
             "Ask what to watch in one clarify, with three concrete options from what you know about them.",

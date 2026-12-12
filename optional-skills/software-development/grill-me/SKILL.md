@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [planning, adversarial, interview, decision-tree, pre-implementation, review, alignment]
-    related_skills: [requesting-code-review, subagent-driven-development, test-driven-development]
+    related_skills: [requesting-code-reviews, subagent-driven-development, test-driven-development]
 ---
 
 # Grill Me
@@ -28,7 +28,7 @@ mechanic from mattpocock/skills' `grilling`.
 - A plan has unresolved decisions or seems vague
 - Before `subagent-driven-development` decomposition
 
-Do NOT use for existing code (use `requesting-code-review`) or simple one-off
+Do NOT use for existing code (use `requesting-code-reviews`) or simple one-off
 tasks.
 
 ## Prerequisites

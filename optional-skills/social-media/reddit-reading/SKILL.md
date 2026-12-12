@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [Reddit, Social Media, Research, Discussions, Community]
-    related_skills: [rss-feeds, grounded-citations, blocked-page-recovery, xurl]
+    related_skills: [rss-feeds, grounding-citations, blocked-page-recovery, xurl]
 ---
 
 # Reddit Reading Skill
@@ -96,7 +96,7 @@ listings, and read one thread rather than the whole listing.
 than stopping at titles; the listing only carries the first ~300 characters of each post.
 
 ④ Cite the permalink (`url` field), not the listing page, when the result feeds a report.
-`grounded-citations` registers these URLs like any other source.
+`grounding-citations` registers these URLs like any other source.
 
 ⑤ If the user needs sustained Reddit access (monitoring, more than ~10 calls), stop and
 ask them to register the app credentials (Prerequisites) rather than grinding through the

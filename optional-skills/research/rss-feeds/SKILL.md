@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [RSS, Atom, Feeds, Monitoring, Research, Blogs, Releases]
-    related_skills: [reddit-reading, competitor-news-monitor, grounded-citations, youtube-content, blogwatcher]
+    related_skills: [reddit-reading, competitor-news-monitor, grounding-citations, youtube-content, blogwatcher]
 ---
 
 # RSS Feeds Skill
@@ -73,7 +73,7 @@ check". For a cron digest persist the last-seen `published` value and pass it as
 truncated or the first paragraph only.
 
 ④ Cite the entry `link`, not the feed URL, when the result feeds a report
-(`grounded-citations`).
+(`grounding-citations`).
 
 ## Pitfalls
 

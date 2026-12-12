@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [code-review, cleanup, refactor, delegation, subagent, parallel, simplify]
-    related_skills: [requesting-code-review, test-driven-development]
+    related_skills: [requesting-code-reviews, test-driven-development]
 ---
 
 # Simplify Code — Parallel Review & Cleanup
@@ -19,7 +19,7 @@ parallel, aggregate their findings, and apply the fixes worth applying.
 **This is a cleanup pass, not a bug hunt.** You are improving the quality of
 code that already works — removing duplication, flattening needless
 complexity, cutting waste, and deepening band-aid fixes. Do not go hunting
-for correctness bugs here; that's what `requesting-code-review` is for.
+for correctness bugs here; that's what `requesting-code-reviews` is for.
 
 **Core principle:** Four narrow reviewers beat one broad reviewer. Each one
 deeply searches the codebase for a single class of problem — reuse, quality,
@@ -266,5 +266,5 @@ Wait for all four to return (batch mode returns them together).
 If your install has the `subagent-driven-development` skill (optional), it
 covers the complementary case: parallel review *during* implementation, per
 task. This skill is the standalone *after-the-fact* cleanup pass. Use
-`requesting-code-review` for the pre-commit security/quality gate — that's
+`requesting-code-reviews` for the pre-commit security/quality gate — that's
 the bug hunt; this is the cleanup.

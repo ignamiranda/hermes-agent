@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [delegation, subagent, implementation, workflow, parallel]
-    related_skills: [requesting-code-review, test-driven-development]
+    related_skills: [requesting-code-reviews, test-driven-development]
 ---
 
 # Subagent-Driven Development
@@ -270,9 +270,9 @@ Implementer subagents should follow TDD:
 
 Include TDD instructions in every implementer context.
 
-### With requesting-code-review
+### With requesting-code-reviews
 
-The two-stage review process IS the code review. For final integration review, use the requesting-code-review skill's review dimensions.
+The two-stage review process IS the code review. For final integration review, use the requesting-code-reviews skill's review dimensions.
 
 ### With systematic-debugging
 
