@@ -434,7 +434,8 @@ def scan_skill_commands() -> dict[str, dict[str, Any]]:
     commands: dict[str, dict[str, Any]] = {}
     try:
         from tools.skills_tool import _get_disabled_skill_names, _skill_catalog
-        disabled = _get_disabled_skill_names()
+        from agent.skill_utils import get_gateway_index_excluded_skill_names
+        disabled = _get_disabled_skill_names() | get_gateway_index_excluded_skill_names()
         seen_names: set = set()
         # Only names skill_view resolves to exactly this file get a /command: the shared catalog applies
         # project > local > create_dir > external precedence (live profile dir, #67277) and leaves

@@ -762,6 +762,10 @@ skills:
   disabled: []                    # globally disabled skills
   platform_disabled:
     telegram: [skill-a, skill-b]  # disabled only on telegram
+  # Optional: hide ALL bundled (manifest-synced) skills from the model-facing
+  # index and slash menus on messaging gateway sessions only. skill_view and
+  # explicit user loads still work; CLI/TUI/desktop are unaffected.
+  gateway_index_exclude_bundled: false
 ```
 
 After changing this, **restart the gateway** (`hermes gateway restart` or kill and relaunch). The Telegram bot command menu rebuilds on startup.

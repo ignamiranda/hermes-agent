@@ -246,6 +246,17 @@ platforms: [macos, linux]     # macOS and Linux
 
 When set, the skill is automatically hidden from the system prompt, `skills_list()`, and slash commands on incompatible platforms. If omitted, the skill loads on all platforms.
 
+### Gateway index exclusion for bundled skills
+
+Messaging gateway sessions can omit every **bundled** skill (names in `~/.hermes/skills/.bundled_manifest`) from the model-facing skills index and from auto-registered slash commands, without hard-disabling them:
+
+```yaml
+skills:
+  gateway_index_exclude_bundled: true
+```
+
+This uses the existing session-platform plumbing (`HERMES_PLATFORM` / `HERMES_SESSION_PLATFORM` via `session_is_messaging_surface`): it applies on telegram/discord/… and not on CLI, TUI, desktop, or local. `skill_view` and an explicit user invocation still load the skill. Restart the gateway after changing the flag.
+
 ## Skill output and media delivery
 
 When a skill response (or any agent response) includes a bare absolute path to a media file — for example `/home/user/screenshots/diagram.png` — the gateway auto-detects it, strips it from the visible text, and delivers the file natively to the user's chat (Telegram photo, Discord attachment, etc.) instead of leaving the raw path in the message.

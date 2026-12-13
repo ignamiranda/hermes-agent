@@ -293,6 +293,45 @@ def get_disabled_skill_names(platform: str | None = None) -> set[str]:
     return disabled - ESSENTIAL_SKILLS
 
 
+def _bundled_skill_names_from_manifest() -> set[str]:
+    """Names recorded in ``~/.hermes/skills/.bundled_manifest`` (synced bundled skills)."""
+    try:
+        from tools.skills_sync import _read_manifest
+        return set(_read_manifest()) - {""}
+    except Exception:
+        return set()
+
+
+def gateway_index_exclude_bundled_enabled() -> bool:
+    """``skills.gateway_index_exclude_bundled``: hide bundled skills from the model-facing
+    index and slash-command discovery on gateway messaging sessions only. Does not hard-disable
+    skills — ``skill_view`` and explicit loads stay available."""
+    raw = _skills_cfg_get("gateway_index_exclude_bundled")
+    if isinstance(raw, str):
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(raw)
+
+
+def get_gateway_index_excluded_skill_names() -> set[str]:
+    """Bundled skill names to omit from the gateway skills index / slash discovery.
+
+    Active only when ``skills.gateway_index_exclude_bundled`` is true **and** the current
+    turn is a messaging gateway surface (``session_is_messaging_surface`` — telegram, discord,
+    …; not cli/tui/desktop/local). Essential skills are never excluded. Empty on CLI/local
+    and when the flag is off. Separate from ``get_disabled_skill_names`` so ``skill_view``
+    is unaffected.
+    """
+    if not gateway_index_exclude_bundled_enabled():
+        return set()
+    try:
+        from gateway.session_context import session_is_messaging_surface
+        if not session_is_messaging_surface():
+            return set()
+    except Exception:
+        return set()
+    return _bundled_skill_names_from_manifest() - ESSENTIAL_SKILLS
+
+
 def parse_config_string_list(value) -> list[str]:
     """Normalize a config value that may hold a JSON-array string into a list.
     ``hermes config set`` stores lists as quoted JSON/Python-literal strings;
