@@ -212,6 +212,21 @@ describe.each(['skills', 'plugins'] as const)('%s catalog on the redesigned page
     expect(tools.querySelector('.portal-page-sticky-controls-secondary')?.lastElementChild).toBe(trailing)
   })
 
+  it('draws the Sort glyph vertically: the vertical pixel twin in the redesigned page', () => {
+    $shellChoice.set(true)
+    const { container } = setup(kind, false, true)
+
+    const portalSort = within(container).getByRole('button', { name: 'Sort by' })
+    const portalIcon = portalSort.querySelector('svg')
+
+    // The redesign draws its own vertical twin for this role, not the shared horizontal one.
+    expect(portalIcon?.dataset.pixelIcon).toBe('sort-vertical')
+    // The classic font classes stay, so codicon sizing and colour rules keep applying.
+    expect(portalIcon?.classList.contains('codicon-sort-precedence')).toBe(true)
+    // The shared `sort-precedence` mapping keeps its horizontal glyph for its other users.
+    expect(portalIcon?.dataset.pixelIcon).not.toBe('sort-horizontal')
+  })
+
   it('defaults to Relevance while searching and keeps name matches first under an explicit order', async () => {
     $shellChoice.set(true)
     const rows = parseCatalog(

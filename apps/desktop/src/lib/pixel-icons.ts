@@ -178,7 +178,7 @@ export type TablerAlias = keyof typeof TABLER_PIXEL
 /** Codicon names the app renders (literals, tables, `codiconIcon()`, language/file icons). The
  *  completeness test derives the in-use set from the source and fails on any name missing here.
  *  Plugin-supplied names outside the table fall back to the classic glyph at runtime. */
-export const CODICON_PIXEL: Readonly<Record<string, PixelMapping>> = {
+export const CODICON_PIXEL = {
   account: 'user', // rail avatar (906:19461)
   add: 'plus', // new tab (906:19483), composer attach (906:19860)
   agent: 'robot',
@@ -205,6 +205,11 @@ export const CODICON_PIXEL: Readonly<Record<string, PixelMapping>> = {
   bug: 'bug',
   build: 'tools',
   calendar: 'calendar',
+  // The Market sort button: the classic shell draws the vertical `sort-precedence` codicon,
+  // the redesign draws the vertical pixel twin. A role the two shells draw differently gets
+  // its own alias (the `Gateway` precedent), so the shared `sort-precedence` mapping — which
+  // `replace` and `arrow-swap` also use — keeps its horizontal glyph.
+  'catalog-sort': 'sort-vertical',
   check: 'check',
   'check-all': 'check-double',
   checklist: 'checkbox-on',
@@ -430,7 +435,11 @@ export const CODICON_PIXEL: Readonly<Record<string, PixelMapping>> = {
   zap: 'zap',
   'zoom-in': 'zoom-in', // Library image preview zoom (1170:8636)
   'zoom-out': 'zoom-out'
-}
+} as const satisfies Record<string, PixelMapping>
+
+/** A codicon alias: the key of the mapping table, which may name a pixel glyph or keep the
+ *  classic one on purpose. */
+export type CodiconAlias = keyof typeof CODICON_PIXEL
 
 /** Glyphs whose meaning is a direction along the reading axis; they mirror in RTL. Up/down and
  *  rotation-driven disclosure chevrons are not here: their owners already handle RTL. */
@@ -453,7 +462,7 @@ export const RTL_MIRRORED: ReadonlySet<PixelIconName> = new Set<PixelIconName>([
 
 /** The portal glyph for a codicon name, or null when the classic glyph should render. */
 export function pixelForCodicon(name: string): PixelIconName | null {
-  const mapped = CODICON_PIXEL[name]
+  const mapped = (CODICON_PIXEL as Readonly<Record<string, PixelMapping>>)[name]
 
   return mapped && mapped !== KEEP_CLASSIC ? mapped : null
 }
