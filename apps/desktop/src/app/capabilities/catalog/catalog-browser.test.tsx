@@ -18,6 +18,49 @@ beforeEach(() => {
   $catalogCardView.set(true)
 })
 
+/**
+ * The largest horizontal and vertical extent of an SVG path, in user units.
+ *
+ * Only the commands these pixel glyphs use are handled (M/m, H/h, V/v, Z/z),
+ * which is enough to tell the two sort icons apart: the up/down arrow is wide
+ * and short, the left/right arrow is tall and narrow.
+ */
+function pathExtents(d: string): { maxH: number; maxV: number } {
+  let x = 0
+  let y = 0
+  let maxH = 0
+  let maxV = 0
+  let cmd = ''
+  const tokens = d.match(/[A-Za-z]|-?\d*\.?\d+/g) ?? []
+
+  for (const token of tokens) {
+    if (/[A-Za-z]/.test(token)) {
+      cmd = token
+      if (cmd === 'Z' || cmd === 'z') {
+        x = 0
+        y = 0
+      }
+      continue
+    }
+    const value = Number(token)
+    if (cmd === 'H') {
+      maxH = Math.max(maxH, Math.abs(value - x))
+      x = value
+    } else if (cmd === 'h') {
+      maxH = Math.max(maxH, Math.abs(value))
+      x += value
+    } else if (cmd === 'V') {
+      maxV = Math.max(maxV, Math.abs(value - y))
+      y = value
+    } else if (cmd === 'v') {
+      maxV = Math.max(maxV, Math.abs(value))
+      y += value
+    }
+  }
+
+  return { maxH, maxV }
+}
+
 afterEach(() => {
   cleanup()
   queryClient.clear()
@@ -218,13 +261,20 @@ describe.each(['skills', 'plugins'] as const)('%s catalog on the redesigned page
 
     const portalSort = within(container).getByRole('button', { name: 'Sort by' })
     const portalIcon = portalSort.querySelector('svg')
+    const d = portalIcon?.querySelector('path')?.getAttribute('d') ?? ''
 
-    // The redesign draws its own vertical twin for this role, not the shared horizontal one.
-    expect(portalIcon?.dataset.pixelIcon).toBe('sort-vertical')
     // The classic font classes stay, so codicon sizing and colour rules keep applying.
     expect(portalIcon?.classList.contains('codicon-sort-precedence')).toBe(true)
-    // The shared `sort-precedence` mapping keeps its horizontal glyph for its other users.
-    expect(portalIcon?.dataset.pixelIcon).not.toBe('sort-horizontal')
+
+    // `pixelarticons` names its two sort icons opposite to their artwork: `SortVertical.js`
+    // draws left/right arrows, `SortHorizontal.js` draws up/down arrows. So the registry key
+    // alone does not prove the orientation — the rendered path does.
+    //
+    // The discriminator is the glyph's aspect: the up/down arrow is wide and short
+    // (a 16-unit horizontal bar, a 6-unit vertical extent), the left/right arrow is tall
+    // and narrow (6 wide, 16 tall). Assert the shape, not a name.
+    const { maxH, maxV } = pathExtents(d)
+    expect(maxH).toBeGreaterThan(maxV)
   })
 
   it('defaults to Relevance while searching and keeps name matches first under an explicit order', async () => {

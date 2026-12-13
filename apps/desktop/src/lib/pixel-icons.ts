@@ -205,11 +205,16 @@ export const CODICON_PIXEL = {
   bug: 'bug',
   build: 'tools',
   calendar: 'calendar',
-  // The Market sort button: the classic shell draws the vertical `sort-precedence` codicon,
-  // the redesign draws the vertical pixel twin. A role the two shells draw differently gets
-  // its own alias (the `Gateway` precedent), so the shared `sort-precedence` mapping — which
-  // `replace` and `arrow-swap` also use — keeps its horizontal glyph.
-  'catalog-sort': 'sort-vertical',
+  // The Market sort button gets its own alias (the `Gateway` precedent) so the shared
+  // `sort-precedence` mapping — which `replace` and `arrow-swap` also use — is not
+  // disturbed.
+  //
+  // The `pixelarticons` package names its two sort icons opposite to their artwork:
+  // `SortVertical.js` draws the arrows pointing left/right, `SortHorizontal.js` draws them
+  // pointing up/down. Verified by rasterizing both shipped paths and reading the ink
+  // profile per row — not by trusting the file name. `sort-horizontal` is the one that
+  // draws up/down, so this alias must point at it to render the vertical glyph.
+  'catalog-sort': 'sort-horizontal',
   check: 'check',
   'check-all': 'check-double',
   checklist: 'checkbox-on',
