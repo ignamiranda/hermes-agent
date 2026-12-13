@@ -2325,7 +2325,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Clean parked branch with unmerged commits: switch = move to the update target, commits
         # stay on the branch (never conflicts). update_in_place = for a maintained custom branch:
         # merge origin/<target> INTO it after leaving a pre-update-<stamp> tag; a conflict stops the
-        # update cleanly. `hermes update --switch-branch` overrides to switch for one run.
+        # update cleanly. Fork installs normally run on their tracking branch, so update_in_place
+        # is ignored while the checkout is parked on another branch (ADR 0010: `personal` is the
+        # live branch; feature branches are development-only) — that keeps upstream from being
+        # merged into a parked feature branch. `hermes update --switch-branch` overrides to switch
+        # for one run.
         "parked_branch_strategy": "switch",
         # Refresh an installed cua-driver during `hermes update` (best-effort, macOS only). Turn off
         # e.g. on non-admin accounts where /Applications isn't writable.
