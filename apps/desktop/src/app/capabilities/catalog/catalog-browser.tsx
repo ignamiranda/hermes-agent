@@ -344,7 +344,7 @@ function CatalogSortMenu({
           type="button"
           variant="ghost"
         >
-          <Codicon name="sort-precedence" />
+          <Codicon name="sort-precedence" pixel="catalog-sort" />
           <span className="catalog-filter-btn-label">{c.sortBy}</span>
         </Button>
       </DropdownMenuTrigger>

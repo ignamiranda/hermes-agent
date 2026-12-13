@@ -161,6 +161,7 @@ import { SlidersHorizontal as PxSlidersHorizontal } from 'pixelarticons/react/Sl
 import { Smartphone as PxSmartphone } from 'pixelarticons/react/Smartphone.js'
 import { Smile as PxSmile } from 'pixelarticons/react/Smile.js'
 import { SortHorizontal as PxSortHorizontal } from 'pixelarticons/react/SortHorizontal.js'
+import { SortVertical as PxSortVertical } from 'pixelarticons/react/SortVertical.js'
 import { Sparkle as PxSparkle } from 'pixelarticons/react/Sparkle.js'
 import { Square as PxSquare } from 'pixelarticons/react/Square.js'
 import { SquareAlert as PxSquareAlert } from 'pixelarticons/react/SquareAlert.js'
@@ -452,6 +453,7 @@ export const PIXEL_ICONS = {
   smartphone: PxSmartphone,
   smile: PxSmile,
   'sort-horizontal': PxSortHorizontal,
+  'sort-vertical': PxSortVertical,
   sparkle: PxSparkle,
   square: PxSquare,
   'square-alert': PxSquareAlert,
